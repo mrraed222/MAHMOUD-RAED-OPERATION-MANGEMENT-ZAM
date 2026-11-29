@@ -150,11 +150,13 @@ async function loadDashboard() {
     const generation = ++dashboardLoadGeneration;
     cardsEl.setAttribute('aria-busy', 'true');
     stateEl.textContent = 'جارٍ تحديث بيانات الفروع والمؤشرات…';
+    try {
+    await ZamAPI.requireLiveAuth(currentUser);
+    if (generation !== dashboardLoadGeneration) return;
     const now = new Date();
     const today = ZamChecklistSchedule.riyadhDateString(now);
     const yesterday = ZamChecklistSchedule.riyadhDateString(new Date(now.getTime() - 24 * 60 * 60 * 1000));
 
-    try {
     const [allBranches, templates, restroomConfig, todayLogsRes, todayReportsRes, openIssuesRes] = await Promise.all([
         ZamAPI.getBranches(),
         ZamAPI.getTemplates(),
@@ -249,8 +251,19 @@ async function loadDashboard() {
         if (generation !== dashboardLoadGeneration) return;
         console.error(err);
         cardsEl.setAttribute('aria-busy', 'false');
-        stateEl.textContent = 'تعذّر تحميل بيانات اللوحة. تحقق من الاتصال ثم أعد المحاولة.';
-        cardsEl.innerHTML = '<p class="text-error text-body-sm bg-surface-container-lowest border border-error rounded-xl p-md" role="alert">لم نتمكن من تحميل قائمة الفروع أو القوالب.</p>';
+        const sessionError = ['ZAM_AUTH_SESSION_INVALID', 'ZAM_AUTH_PROFILE_MISMATCH'].includes(err?.code);
+        const message = sessionError
+            ? 'تعذّر التحقق من جلسة Supabase لهذا الحساب. لم تُحمّل بيانات لوحة المتابعة؛ سجّل الدخول من جديد.'
+            : 'تعذّر تحميل بيانات اللوحة. تحقق من الاتصال ثم أعد المحاولة.';
+        if (sessionError) {
+            ['avg-completion', 'branch-count', 'today-sales', 'open-issues'].forEach(id => {
+                document.getElementById(id).textContent = 'غير متاح';
+            });
+        }
+        stateEl.textContent = message;
+        cardsEl.innerHTML = sessionError
+            ? `<p class="text-error text-body-sm bg-surface-container-lowest border border-error rounded-xl p-md" role="alert">${dashboardEscape(message)}</p>`
+            : '<p class="text-error text-body-sm bg-surface-container-lowest border border-error rounded-xl p-md" role="alert">لم نتمكن من تحميل قائمة الفروع أو القوالب.</p>';
     } finally {
         if (generation === dashboardLoadGeneration) cardsEl.setAttribute('aria-busy', 'false');
     }
