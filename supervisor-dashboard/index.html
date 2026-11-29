@@ -373,6 +373,17 @@ function tasksFor(emp, now = new Date(), includeExpired = true) {
     });
 }
 
+function currentBranchTeamNotesQuery(branchId, now = new Date()) {
+    const today = ZamChecklistSchedule.riyadhDateString(now);
+    const noteWindowStart = new Date(`${today}T00:00:00+03:00`);
+    const noteWindowEnd = new Date(noteWindowStart.getTime() + 24 * 60 * 60 * 1000);
+    return zamClient.from('team_notes').select('id, profile_id, note, created_at, profiles(full_name, avatar_url)')
+        .eq('branch_id', branchId)
+        .gte('created_at', noteWindowStart.toISOString())
+        .lt('created_at', noteWindowEnd.toISOString())
+        .order('created_at', { ascending: false }).limit(30);
+}
+
 async function loadAll() {
     await zamClient.auth.getSession();
     // فرع الملاحظة: باراميتر ?branch= (للمالك/الأدمن من لوحة التحكم) أو فرع المستخدم نفسه
@@ -380,8 +391,6 @@ async function loadAll() {
     if (!branchId) throw new Error('حسابك غير مرتبط بفرع. تواصل مع الإدارة لإسناد الحساب إلى الفرع الصحيح.');
     const now = new Date();
     const today = ZamChecklistSchedule.riyadhDateString(now);
-    const noteWindowStart = new Date(`${today}T00:00:00+03:00`);
-    const noteWindowEnd = new Date(noteWindowStart.getTime() + 24 * 60 * 60 * 1000);
     const yesterday = ZamChecklistSchedule.riyadhDateString(new Date(now.getTime() - 24 * 60 * 60 * 1000));
     const branchRes = await zamClient.from('branches').select('name, opening_time, closing_time, lifecycle_status, planned_opening_date').eq('id', branchId).maybeSingle();
     if (branchRes.error) throw branchRes.error;
@@ -409,11 +418,7 @@ async function loadAll() {
         ZamAPI.getHourlyChecklistLogs({ branchId, dateFrom: yesterday, dateTo: today }),
         ZamAPI.getRestroomHourlyTaskConfig(),
         zamClient.from('daily_reports').select('id, shift_type, report_date').eq('branch_id', branchId).gte('report_date', yesterday).lte('report_date', today),
-        zamClient.from('team_notes').select('id, profile_id, note, created_at, profiles(full_name, avatar_url)')
-            .eq('branch_id', branchId)
-            .gte('created_at', noteWindowStart.toISOString())
-            .lt('created_at', noteWindowEnd.toISOString())
-            .order('created_at', { ascending: false }).limit(30),
+        currentBranchTeamNotesQuery(branchId, now),
         actionsQuery,
         assignmentResultPromise,
     ]);
