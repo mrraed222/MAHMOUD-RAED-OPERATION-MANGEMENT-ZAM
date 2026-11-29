@@ -39,3 +39,12 @@ test('automatic refresh, retry, accessible visit modal, and independent empty st
   assert.match(source, /لا توجد مهام مستحقة في هذه الوردية اليوم/);
   assert.doesNotMatch(source, /notif-bell-slot/);
 });
+
+test('branch dashboard only queries team notes from the current Riyadh day', () => {
+  assert.match(source, /const today = ZamChecklistSchedule\.riyadhDateString\(now\)/);
+  assert.match(source, /new Date\(`\$\{today\}T00:00:00\+03:00`\)/);
+  assert.match(source, /const noteWindowEnd = new Date\(noteWindowStart\.getTime\(\) \+ 24 \* 60 \* 60 \* 1000\)/);
+  assert.match(source, /\.gte\('created_at', noteWindowStart\.toISOString\(\)\)\s*\.lt\('created_at', noteWindowEnd\.toISOString\(\)\)/);
+  assert.match(source, /ملاحظات اليوم/);
+  assert.doesNotMatch(source, /ملاحظات سابقة|olderNotes/);
+});
