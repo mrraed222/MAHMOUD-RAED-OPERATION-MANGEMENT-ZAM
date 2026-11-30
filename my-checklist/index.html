@@ -804,7 +804,7 @@ async function loadMyChecklist() {
         const frequencyRank = { daily: 0, hourly: 1, monthly: 2, weekly: 3 };
         const renderCategory = ([category, tasks], index) => {
             const sorted = tasks.slice().sort((a, b) => (frequencyRank[a.frequency || 'daily'] ?? 4) - (frequencyRank[b.frequency || 'daily'] ?? 4)
-                || (a.frequency === 'weekly' && b.frequency === 'weekly' ? (getWeeklyDays(a)[0] ?? 0) - (getWeeklyDays(b)[0] ?? 0) : 0));
+                || (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
             const weekly = sorted.filter(task => task.frequency === 'weekly');
             const routine = sorted.filter(task => task.frequency !== 'weekly');
             return `<details class="checklist-category mb-sm overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-sm" ${index === 0 ? 'open' : ''}>

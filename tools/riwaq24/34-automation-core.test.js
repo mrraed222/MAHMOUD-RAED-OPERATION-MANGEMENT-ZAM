@@ -57,7 +57,7 @@ test('worker profile, report, template, and log reads select only fields used by
   assert.doesNotMatch(worker, /'passcode'|passcode_reset_requested/);
   assert.match(worker, /frequency,day_of_week,days_of_week,day_of_month/);
   assert.equal((worker.match(/body_html: html/g) || []).length, 2, 'both success and failure email-log rows must satisfy body_html NOT NULL');
-  assert.match(worker, /'daily_reports', `report_date=\$\{occurrenceDateFilter\}`, 'id,branch_id,report_date,shift_type,total_sales,orders_count,team_status'/);
+  assert.match(worker, /'daily_reports', `report_date=\$\{occurrenceDateFilter\}`, 'id,branch_id,report_date,shift_type,total_sales,orders_count,team_status,created_at'/);
   assert.match(worker, /'waste_logs', `report_id=in\.\(\$\{reportIds\.join\(','\)\}\)`, 'id,report_id'/);
   assert.match(worker, /'shift_issues', `report_id=in\.\(\$\{reportIds\.join\(','\)\}\)`, 'id,report_id'/);
 });

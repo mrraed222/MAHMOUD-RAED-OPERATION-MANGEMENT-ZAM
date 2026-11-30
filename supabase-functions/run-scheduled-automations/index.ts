@@ -1,6 +1,6 @@
 // كل الاستعلامات عبر REST مباشرة بمفتاح service_role.
 // @ts-ignore ملف المساعد محلي ويُضمّن مع دالة Supabase عند النشر.
-import { authorizeAutomationRequest, buildChecklistShiftSummary, buildPendingEmployeeTasks, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, scheduledDateForTime, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
+import { authorizeAutomationRequest, buildBranchPerformanceKpis, buildChecklistShiftSummary, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, scheduledDateForTime, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
 
 function riyadhNow() {
   const now = new Date()
@@ -71,13 +71,6 @@ function emailShell(titleAr: string, bodyHtml: string, accentColor = '#33210d') 
   </div>`
 }
 
-function statPill(label: string, value: string | number, color = '#33210d') {
-  return `<div style="display:inline-block;background:#f0eded;border-radius:10px;padding:12px 18px;margin:4px;text-align:center;min-width:110px;">
-    <div style="font-size:20px;font-weight:700;color:${color};">${value}</div>
-    <div style="font-size:11px;color:#4e453d;margin-top:2px;">${label}</div>
-  </div>`
-}
-
 function sectionTitle(text: string) {
   return `<div style="font-size:15px;font-weight:700;color:#33210d;margin:20px 0 10px;border-bottom:2px solid #e1c1a4;padding-bottom:6px;">${text}</div>`
 }
@@ -85,6 +78,136 @@ function sectionTitle(text: string) {
 function listBlock(items: string[]) {
   if (!items.length) return '<div style="color:#80756c;font-size:13px;">لا يوجد</div>'
   return `<ul style="margin:0;padding-right:20px;color:#1b1c1c;">${items.map(i => `<li style="margin-bottom:6px;">${i}</li>`).join('')}</ul>`
+}
+
+function formatRiyal(value: any): string {
+  if (value == null || (typeof value === 'string' && value.trim() === '')) return 'غير متوفر'
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return 'غير متوفر'
+  return `${amount.toLocaleString('ar-SA', { maximumFractionDigits: 2 })}\u00a0ر.س`
+}
+
+function escapeEmailTextWithIsolatedRatios(value: any): string {
+  return escapeHtml(value).replace(/(\d+\s*\/\s*\d+)/g, '<bdi dir="ltr" style="unicode-bidi:isolate;white-space:nowrap;">$1</bdi>')
+}
+
+function emailKpiCell(label: string, value: string | number, detail = '', color = '#33210d') {
+  const valueText = String(value)
+  const currencyStyle = /(?:\u00a0|\s)ر\.س$/.test(valueText) ? 'font-size:15px;white-space:nowrap;' : ''
+  return `<td width="50%" style="padding:5px;vertical-align:top;">
+    <table role="presentation" width="100%" style="border:1px solid #e4e2e1;border-radius:12px;background:#fbf9f8;">
+      <tr><td style="padding:14px 12px;text-align:center;">
+        <div style="font-size:20px;font-weight:700;color:${color};${currencyStyle}">${escapeEmailTextWithIsolatedRatios(value)}</div>
+        <div style="font-size:12px;font-weight:700;color:#4e453d;margin-top:3px;">${escapeHtml(label)}</div>
+        ${detail ? `<div style="font-size:11px;color:#80756c;margin-top:4px;">${escapeEmailTextWithIsolatedRatios(detail)}</div>` : ''}
+      </td></tr>
+    </table>
+  </td>`
+}
+
+function emailKpiGrid(cells: string[]) {
+  const rows: string[] = []
+  for (let index = 0; index < cells.length; index += 2) {
+    const pair = cells.slice(index, index + 2)
+    if (pair.length === 1) pair.push('<td width="50%" style="padding:5px;"></td>')
+    rows.push(`<tr>${pair.join('')}</tr>`)
+  }
+  return `<table role="presentation" width="100%" style="border-collapse:collapse;margin:8px 0 14px;">${rows.join('')}</table>`
+}
+
+function alertBanner(title: string, detail: string) {
+  return `<table role="presentation" width="100%" style="margin:0 0 12px;border:1px solid #f0c9c4;border-right:4px solid #ba1a1a;border-radius:12px;background:#fff6f4;">
+    <tr><td style="padding:14px 16px;">
+      <div style="font-size:15px;font-weight:700;color:#7d1712;">${escapeHtml(title)}</div>
+      <div style="font-size:13px;color:#4e453d;margin-top:4px;">${escapeHtml(detail)}</div>
+    </td></tr>
+  </table>`
+}
+
+function alertTaskCard(title: string, metadata: string, note = '') {
+  return `<table role="presentation" width="100%" style="margin:0 0 8px;border:1px solid #e4e2e1;border-radius:10px;background:#ffffff;">
+    <tr><td style="padding:12px 14px;">
+      <div style="font-size:14px;font-weight:700;color:#33210d;">${escapeHtml(title)}</div>
+      <div style="font-size:12px;color:#6a5d52;margin-top:3px;">${escapeHtml(metadata)}</div>
+      ${note ? `<div style="font-size:12px;color:#4e453d;margin-top:7px;">${escapeHtml(note)}</div>` : ''}
+    </td></tr>
+  </table>`
+}
+
+function branchPerformanceCard(branch: any, stats: any, wasteCount: number, issueCount: number) {
+  const shiftNames: Record<string, string> = { Morning: 'الصباحية', Evening: 'المسائية' }
+  const shiftTitles: Record<string, string> = {
+    Morning: 'ملخص الوردية الصباحية',
+    Evening: 'ملخص الوردية المسائية',
+  }
+  const shiftTypes = ['Morning', 'Evening']
+  const reportsByShift = new Map<string, any>(stats.reportShifts.map((row: any) => [row.shiftType, row]))
+  const checklistsByShift = new Map<string, any>(stats.checklistByShift.map((row: any) => [row.shiftType, row]))
+  const submittedShifts = stats.reportShifts.filter((row: any) => row.submitted).length
+  const reportStatus = !stats.expectedShifts
+    ? 'لا توجد ورديات ضمن النطاق'
+    : (submittedShifts === stats.expectedShifts
+      ? 'تم تسليم التقارير'
+      : (submittedShifts > 0 ? `تم تسليم ${submittedShifts} من ${stats.expectedShifts}` : 'لم يتم تسليم التقرير'))
+  const statusColor = !stats.expectedShifts ? '#6a5d52' : (submittedShifts === stats.expectedShifts ? '#257443' : '#a2241b')
+  const shiftSections = shiftTypes.map((shiftType) => {
+    const report = reportsByShift.get(shiftType)
+    const checklist = checklistsByShift.get(shiftType)
+    const submitted = Boolean(report?.submitted)
+    const salesValue = submitted && report.salesReportCount ? formatRiyal(report.sales) : 'غير متوفر'
+    const salesDetail = !submitted
+      ? 'لا توجد تقارير مستلمة'
+      : (report.salesReportCount ? 'من تقرير الوردية المستلم' : 'لا توجد أرقام مبيعات في التقرير')
+    const taskValue = checklist?.total ? `${checklist.done} / ${checklist.total}` : 'لا توجد مهام'
+    const pendingValue = checklist?.total ? String(checklist.total - checklist.done) : '—'
+    const duplicateDetail = report?.duplicateReportCount
+      ? `استُبعد ${report.duplicateReportCount} تقرير مكرر؛ اعتُمد الأحدث`
+      : (submitted ? 'حالة التقرير المسلّم' : 'بانتظار التقرير')
+    return `${sectionTitle(shiftTitles[shiftType] || `ملخص الوردية ${shiftNames[shiftType] || shiftType}`)}${emailKpiGrid([
+      emailKpiCell('حالة تسليم التقرير', submitted ? 'تم الاستلام' : 'لم يتم', duplicateDetail, submitted ? '#257443' : '#a2241b'),
+      emailKpiCell('مبيعات الوردية', salesValue, salesDetail, '#257443'),
+      emailKpiCell('منفذ / إجمالي المهام', taskValue, checklist?.total ? 'مهام هذه الوردية' : 'لا توجد مهام مجدولة', '#33210d'),
+      emailKpiCell('مهام متبقية', pendingValue, checklist?.total ? 'في هذه الوردية' : 'لا ينطبق', '#a2241b'),
+    ])}`
+  }).join('')
+  const deliveryValue = stats.expectedShifts ? `${submittedShifts} / ${stats.expectedShifts}` : 'لا توجد ورديات'
+  const deliveryDetail = stats.expectedShifts
+    ? (submittedShifts === stats.expectedShifts ? 'تم تسليم تقريري الصباح والمساء' : 'حالة التسليم للورديتين')
+    : 'لا توجد ورديات ضمن النطاق'
+  const duplicateDetail = stats.duplicateReportCount
+    ? `استُبعد ${stats.duplicateReportCount} تقرير مكرر؛ اعتُمد الأحدث إنشاءً`
+    : 'لا توجد تقارير مكررة'
+  const salesValue = stats.salesReportCount ? formatRiyal(stats.sales) : 'غير متوفر'
+  const salesDetail = stats.salesReportCount
+    ? `مبيعات مسجلة في ${stats.salesReportCount} من ${stats.deliveredReportCount} تقرير مستلم`
+    : (stats.deliveredReportCount ? 'لا توجد أرقام مبيعات في التقارير المستلمة' : 'لا توجد تقارير مستلمة')
+  const checklistValue = stats.checklist.total ? `${stats.checklist.done} / ${stats.checklist.total}` : 'لا توجد مهام'
+  const checklistDetail = stats.checklist.total ? 'مجموع مهام الورديتين' : 'لا توجد مهام مجدولة'
+  const pendingValue = stats.checklist.total ? String(stats.checklist.pending) : '—'
+  const reportEvidence = stats.deliveredReportCount > 0 ? 'من التقارير المستلمة' : 'لا توجد تقارير مستلمة'
+  const wasteValue = stats.deliveredReportCount > 0 ? String(wasteCount) : 'غير متاح'
+  const issueValue = stats.deliveredReportCount > 0 ? String(issueCount) : 'غير متاح'
+  const overallSection = `${sectionTitle('ملخص إنجاز الفرع بالكامل')}${emailKpiGrid([
+    emailKpiCell('تقارير الورديات المسلّمة', deliveryValue, `${deliveryDetail} · ${duplicateDetail}`, stats.expectedShifts && submittedShifts === stats.expectedShifts ? '#257443' : '#a2241b'),
+    emailKpiCell('إجمالي المبيعات', salesValue, salesDetail, '#257443'),
+    emailKpiCell('منفذ / إجمالي المهام', checklistValue, checklistDetail, '#33210d'),
+    emailKpiCell('مهام متبقية', pendingValue, stats.checklist.total ? 'في الفرع بالكامل' : 'لا ينطبق', '#a2241b'),
+    emailKpiCell('سجلات الهدر', wasteValue, reportEvidence, '#a2241b'),
+    emailKpiCell('مشاكل الورديات', issueValue, reportEvidence, '#a2241b'),
+  ])}`
+
+  return `<table role="presentation" width="100%" style="margin:0 0 12px;border:1px solid #ded8d3;border-radius:14px;background:#ffffff;border-collapse:separate;">
+    <tr><td style="padding:14px 16px;background:#f8f3ef;border-bottom:1px solid #e4e2e1;">
+      <table role="presentation" width="100%"><tr>
+        <td style="font-size:16px;font-weight:700;color:#33210d;">${escapeHtml(branch.name || 'فرع')}</td>
+        <td align="left" style="font-size:12px;font-weight:700;color:${statusColor};">${escapeHtml(reportStatus)}</td>
+      </tr></table>
+    </td></tr>
+    <tr><td style="padding:12px 12px 4px;">
+      ${shiftSections}
+      ${overallSection}
+    </td></tr>
+  </table>`
 }
 
 // الإرسال عبر Resend من دومين زام + تسجيل كل محاولة في email_logs
@@ -199,9 +322,6 @@ Deno.serve(async (req: Request) => {
       if (emp.shift_type && emp.shift_type !== 'Both' && t.shift_type !== 'Both' && t.shift_type !== emp.shift_type) return false
       return true
     }
-    function fmtTime(t: any): string {
-      return t ? ` (⏰ ${escapeHtml(String(t).slice(0, 5))})` : ''
-    }
     function isDueOnDate(t: any, date: string): boolean {
       return isScheduledChecklistTask(t, new Date(`${date}T12:00:00.000Z`))
     }
@@ -237,9 +357,8 @@ Deno.serve(async (req: Request) => {
           ).length > 0)
           let reminderOk = true
           if (targets.length) {
-            const body = `<p>وصل وقت تنفيذ المهمة التالية:</p>` +
-              `<p style="font-size:16px;font-weight:700;color:#33210d;">${escapeHtml(t.task_title)} ⏰ ${escapeHtml(String(t.target_time).slice(0, 5))}</p>` +
-              (t.instructions ? `<p style="color:#4e453d;">${escapeHtml(t.instructions)}</p>` : '')
+            const body = alertBanner('حان موعد تنفيذ المهمة', `موعد التنفيذ ${String(t.target_time).slice(0, 5)} · أُرسل التذكير إلى ${targets.length} موظف مؤهل.`) +
+              alertTaskCard(t.task_title, 'مهمة مجدولة ضمن التشيك ليست', t.instructions || '')
             reminderOk = await sendEmail(resendKey, targets.map((e: any) => e.email), `⏰ حان وقت مهمة: ${t.task_title}`, emailShell('تذكير بوقت المهمة', body, '#ba1a1a'))
           }
           if (reminderOk) await sbInsert('task_reminder_logs', { template_id: t.id, log_date: reminderDate }, true)
@@ -247,7 +366,7 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    const reportsForScheduledWork = (await sbGetFiltered('daily_reports', `report_date=${occurrenceDateFilter}`, 'id,branch_id,report_date,shift_type,total_sales,orders_count,team_status'))
+    const reportsForScheduledWork = (await sbGetFiltered('daily_reports', `report_date=${occurrenceDateFilter}`, 'id,branch_id,report_date,shift_type,total_sales,orders_count,team_status,created_at'))
       .filter((report: any) => operationalBranchIds.has(report.branch_id))
 
     for (const sch of schedules) {
@@ -278,15 +397,65 @@ Deno.serve(async (req: Request) => {
 
       // ============ ملخص أداء التقارير ============
       if (sch.report_type === 'manager_reports_summary') {
-        const scopeReports = sch.branch_id ? reportsOnScheduleDate.filter((r: any) => r.branch_id === sch.branch_id) : reportsOnScheduleDate
-        const totalSales = scopeReports.reduce((s: number, r: any) => s + (Number(r.total_sales) || 0), 0)
-        const reportIds = scopeReports.map((r: any) => r.id)
+        const scopeBranches = sch.branch_id ? operationalBranches.filter((b: any) => b.id === sch.branch_id) : operationalBranches
+        // This single email always contains both shift summaries plus whole-branch achievement.
+        const shifts = ['Morning', 'Evening']
+        const scopeBranchIds = new Set(scopeBranches.map((branch: any) => branch.id))
+        const rawScopeReports = reportsOnScheduleDate.filter((report: any) => scopeBranchIds.has(report.branch_id) && shifts.includes(report.shift_type))
+        const canonicalScopeReports = dedupeDailyReports(rawScopeReports)
+        const scopeReports = canonicalScopeReports.map((row: any) => row.report)
+        const duplicateReportCount = canonicalScopeReports.reduce((sum: number, row: any) => sum + row.duplicateCount, 0)
+        const reportIds = [...new Set(scopeReports.map((r: any) => r.id))]
         const waste = reportIds.length ? await sbGetFiltered('waste_logs', `report_id=in.(${reportIds.join(',')})`, 'id,report_id') : []
         const issues = reportIds.length ? await sbGetFiltered('shift_issues', `report_id=in.(${reportIds.join(',')})`, 'id,report_id') : []
+        const reportBranchById = new Map(scopeReports.map((report: any) => [report.id, report.branch_id]))
+        const countByBranch = (rows: any[]) => rows.reduce((counts: Map<string, number>, row: any) => {
+          const branchId = reportBranchById.get(row.report_id)
+          if (branchId) counts.set(branchId, (counts.get(branchId) || 0) + 1)
+          return counts
+        }, new Map<string, number>())
+        const wasteByBranch = countByBranch(waste)
+        const issuesByBranch = countByBranch(issues)
+        const branchPerformance = scopeBranches.map((branch: any) => ({
+          branch,
+          stats: buildBranchPerformanceKpis(allTemplates, logsForScheduledWork, reportsOnScheduleDate, {
+            branchId: branch.id, shiftTypes: shifts, date: scheduleDate,
+          }),
+        }))
+        const deliveredShiftCount = branchPerformance.reduce((sum: number, row: any) => sum + row.stats.deliveredShifts, 0)
+        const expectedShiftCount = branchPerformance.reduce((sum: number, row: any) => sum + row.stats.expectedShifts, 0)
+        const submittedReportCount = branchPerformance.reduce((sum: number, row: any) => sum + row.stats.deliveredReportCount, 0)
+        const salesReportCount = branchPerformance.reduce((sum: number, row: any) => sum + row.stats.salesReportCount, 0)
+        const totalSales = branchPerformance.reduce((sum: number, row: any) => sum + (row.stats.sales ?? 0), 0)
+        const totalTaskCount = branchPerformance.reduce((sum: number, row: any) => sum + row.stats.checklist.total, 0)
+        const totalTaskDone = branchPerformance.reduce((sum: number, row: any) => sum + row.stats.checklist.done, 0)
+        const totalWaste = submittedReportCount ? String(waste.length) : 'غير متاح'
+        const totalIssues = submittedReportCount ? String(issues.length) : 'غير متاح'
+        const deliveryValue = expectedShiftCount ? `${deliveredShiftCount} / ${expectedShiftCount}` : 'لا توجد فروع نشطة'
+        const deliveryStatusDetail = expectedShiftCount
+          ? (deliveredShiftCount === expectedShiftCount ? 'تم تسليم تقارير كل الورديات المحددة' : (deliveredShiftCount ? 'تم التسليم جزئيًا' : 'لم يتم تسليم أي تقرير'))
+          : 'لا توجد ورديات ضمن النطاق'
+        const duplicateReportDetail = duplicateReportCount
+          ? ` · استُبعد ${duplicateReportCount} تقرير مكرر؛ اعتُمد الأحدث إنشاءً، وعند التعادل الأقل معرّفًا`
+          : ''
+        const deliveryDetail = `${deliveryStatusDetail}${duplicateReportDetail}`
+        const salesDetail = salesReportCount
+          ? `مبيعات مسجلة في ${salesReportCount} من ${submittedReportCount} تقرير مستلم`
+          : (submittedReportCount ? 'لا توجد أرقام مبيعات في التقارير المستلمة' : 'لا توجد تقارير مستلمة')
         let body = sectionTitle(`ملخص أداء الفروع - ${scheduleDate}`)
-        body += `<div style="text-align:center;">${statPill('تقارير مستلمة', scopeReports.length)}${statPill('إجمالي المبيعات', totalSales.toLocaleString() + ' ر.س', '#56b958')}${statPill('سجلات هدر', waste.length, '#ba1a1a')}${statPill('مشاكل شفت', issues.length, '#ba1a1a')}</div>`
-        body += sectionTitle('تفاصيل الفروع')
-        body += listBlock(scopeReports.map((r: any) => `${escapeHtml(branches.find((b: any) => b.id === r.branch_id)?.name || '')}: ${escapeHtml(r.total_sales)} ر.س (${escapeHtml(r.orders_count)} طلب) - ${escapeHtml(r.team_status || '')}`))
+        body += `<p style="margin:0 0 8px;color:#6a5d52;font-size:12px;">الفروع النشطة فقط · ${escapeHtml(scheduleDate)}</p>`
+        body += emailKpiGrid([
+          emailKpiCell('الفروع النشطة', scopeBranches.length, 'ضمن نطاق هذا الملخص'),
+          emailKpiCell('تقارير الورديات المسلّمة', deliveryValue, deliveryDetail, expectedShiftCount === 0 ? '#6a5d52' : (deliveredShiftCount === expectedShiftCount ? '#257443' : '#a2241b')),
+          emailKpiCell('إجمالي المبيعات', salesReportCount ? formatRiyal(totalSales) : 'غير متوفر', salesDetail, '#257443'),
+          emailKpiCell('التشيك ليست المنفذة', totalTaskCount ? `${totalTaskDone} / ${totalTaskCount}` : 'لا توجد مهام', totalTaskCount ? `${totalTaskCount - totalTaskDone} مهمة متبقية` : 'لا توجد مهام مجدولة'),
+          emailKpiCell('سجلات الهدر', totalWaste, submittedReportCount ? 'من التقارير المستلمة' : 'لا توجد تقارير مستلمة', '#a2241b'),
+          emailKpiCell('مشاكل الورديات', totalIssues, submittedReportCount ? 'من التقارير المستلمة' : 'لا توجد تقارير مستلمة', '#a2241b'),
+        ])
+        body += sectionTitle('مؤشرات كل فرع')
+        body += branchPerformance.map((row: any) => branchPerformanceCard(
+          row.branch, row.stats, wasteByBranch.get(row.branch.id) || 0, issuesByBranch.get(row.branch.id) || 0,
+        )).join('')
         scheduleOk = await sendEmail(resendKey, await resolveRecipients(sch), `ملخص أداء الفروع - ${scheduleDate}`, emailShell('ملخص أداء التقارير', body, '#4b3621'))
       }
 
@@ -296,7 +465,8 @@ Deno.serve(async (req: Request) => {
         const reportedBranchIds = new Set(reportsOnScheduleDate.map((r: any) => r.branch_id))
         const missing = scopeBranches.filter((b: any) => !reportedBranchIds.has(b.id))
         if (missing.length) {
-          const body = sectionTitle(`⚠️ فروع لم ترسل تقريرها في ${scheduleDate}`) + listBlock(missing.map((b: any) => escapeHtml(b.name)))
+          const body = alertBanner('تقارير لم تصل بعد', `${missing.length} من الفروع النشطة لم تسلّم تقريرها بتاريخ ${scheduleDate}.`) +
+            missing.map((branch: any) => alertTaskCard(branch.name, 'بانتظار التقرير اليومي', 'لم يُستلم تقرير لهذا الفرع حتى وقت إرسال التنبيه.')).join('')
           scheduleOk = await sendEmail(resendKey, await resolveRecipients(sch), `⚠️ فروع لم ترسل تقريرها - ${scheduleDate}`, emailShell('تنبيه تأخر التقارير', body, '#ba1a1a'))
         }
       }
@@ -314,8 +484,13 @@ Deno.serve(async (req: Request) => {
           if (!pending.length) continue
 
           const shiftName: Record<string, string> = { Morning: 'الصباحية', Evening: 'المسائية' }
-          const body = `<p>مرحباً <b>${escapeHtml(emp.full_name)}</b>، عندك ${pending.length} مهمة لسه مانفّذتهاش النهاردة:</p>` +
-            listBlock(pending.map((row: any) => `${escapeHtml(row.task.task_title)} — ${shiftName[row.shiftType] || escapeHtml(row.shiftType)}${fmtTime(row.task.target_time)}`))
+          const body = `<p style="margin:0 0 12px;">مرحباً <b>${escapeHtml(emp.full_name)}</b>،</p>` +
+            alertBanner(`لديك ${pending.length} مهمة غير مكتملة`, `راجع المهام المسندة إلى فرعك ووردية عملك بتاريخ ${scheduleDate}.`) +
+            pending.map((row: any) => alertTaskCard(
+              row.task.task_title,
+              `الوردية ${shiftName[row.shiftType] || row.shiftType}${row.task.target_time ? ` · الموعد ${String(row.task.target_time).slice(0, 5)}` : ''}`,
+              row.task.instructions || '',
+            )).join('')
           scheduleOk = (await sendEmail(resendKey, [emp.email], `⏰ تذكير: مهام لم تُنفَّذ بعد`, emailShell('تذكير بتنفيذ التشيك ليست', body, '#ba1a1a'))) && scheduleOk
         }
       }
@@ -342,8 +517,20 @@ Deno.serve(async (req: Request) => {
 
           let body = `<p>مرحباً <b>${escapeHtml(sup.full_name || '')}</b>،</p>`
           const shiftName: Record<string, string> = { Morning: 'الصباحية', Evening: 'المسائية' }
-          if (pending.length) { body += sectionTitle(`${pending.length} مهمة لسه معلّقة في فرعك`); body += listBlock(pending.map((row: any) => `${escapeHtml(row.task.task_title)} — ${shiftName[row.shiftType] || escapeHtml(row.shiftType)}${fmtTime(row.task.target_time)}`)) }
-          if (missingReportShifts.length) body += `<p style="color:#ba1a1a;font-weight:700;margin-top:12px;">⚠️ لم يُرسل تقرير ${missingReportShifts.map((shift: string) => shiftName[shift] || escapeHtml(shift)).join(' و')} اليوم.</p>`
+          if (pending.length) {
+            body += alertBanner(`${pending.length} مهمة ما زالت غير مكتملة`, `المهام التالية ضمن نطاق فرعك بتاريخ ${scheduleDate}.`)
+            body += pending.map((row: any) => alertTaskCard(
+              row.task.task_title,
+              `الوردية ${shiftName[row.shiftType] || row.shiftType}${row.task.target_time ? ` · الموعد ${String(row.task.target_time).slice(0, 5)}` : ''}`,
+              row.task.instructions || '',
+            )).join('')
+          }
+          if (missingReportShifts.length) {
+            body += alertBanner('تقرير الوردية لم يُستلم', 'يرجى التحقق من تسليم التقرير المطلوب.')
+            body += missingReportShifts.map((shift: string) => alertTaskCard(
+              `تقرير الوردية ${shiftName[shift] || shift}`, 'لم يُسجل تقرير لهذا الفرع والوردية اليوم.',
+            )).join('')
+          }
           scheduleOk = (await sendEmail(resendKey, [sup.email], `⏰ تذكير مهام وتقرير الشفت`, emailShell('تذكير المشرف', body, '#ba1a1a'))) && scheduleOk
         }
       }

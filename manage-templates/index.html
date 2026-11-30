@@ -557,6 +557,9 @@ async function loadTemplates() {
             ZamAPI.getTemplates(null, null, null, { includeArchived: true }),
             ZamAPI.getRestroomHourlyTaskConfig()
         ]);
+        let canReorderTemplates = false;
+        try { canReorderTemplates = await ZamAPI.hasTemplateWritePermission(); }
+        catch (permissionError) { console.warn('تعذّر التحقق من صلاحية ترتيب القوالب:', permissionError); }
         allTemplates = templateRows;
         restroomTaskConfig = restroomConfig?.is_active ? restroomConfig : null;
         const setupSlot = document.getElementById('restroom-setup-slot');
@@ -620,7 +623,7 @@ async function loadTemplates() {
                   <p class="mt-sm text-[11px] font-bold text-error">تُقفل كل مرة بعد 20 دقيقة، وتبقى حالتها ظاهرة في سجل الإدارة.</p>
                 </details>` : '';
             return `
-                <article data-template-card data-frequency="${frEsc(task.frequency || 'daily')}" class="p-md flex flex-col sm:flex-row sm:items-start sm:justify-between gap-md bg-surface-container-lowest">
+                <article data-template-card data-frequency="${frEsc(task.frequency || 'daily')}" data-template-id="${frEsc(task.id)}" class="p-md flex flex-col sm:flex-row sm:items-start sm:justify-between gap-md bg-surface-container-lowest">
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-xs mb-xs">
                           <h4 class="font-bold text-on-surface text-body-lg leading-6">
@@ -640,6 +643,7 @@ async function loadTemplates() {
                         </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-xs shrink-0 border-t border-outline-variant pt-sm sm:border-0 sm:pt-0">
+                        ${canReorderTemplates && !archived && !isConfiguredRestroomTask ? `<div class="flex items-center gap-xs" role="group" aria-label="ترتيب المهمة ${frEsc(task.task_title)}"><button type="button" class="reorder-task-btn min-h-[44px] min-w-[44px] rounded-lg px-sm py-xs text-primary text-[12px] font-bold hover:bg-primary-fixed disabled:opacity-40" data-id="${frEsc(task.id)}" data-direction="up" aria-label="رفع ${frEsc(task.task_title)}" title="رفع">↑</button><button type="button" class="reorder-task-btn min-h-[44px] min-w-[44px] rounded-lg px-sm py-xs text-primary text-[12px] font-bold hover:bg-primary-fixed disabled:opacity-40" data-id="${frEsc(task.id)}" data-direction="down" aria-label="خفض ${frEsc(task.task_title)}" title="خفض">↓</button></div>` : ''}
                         ${!archived && task.task_type === 'fridge_temps' ? `<button class="fridges-btn rounded-lg px-sm py-xs text-tertiary text-[12px] font-bold hover:bg-surface-container" data-id="${frEsc(task.id)}">🧊 إدارة الثلاجات</button>` : ''}
                         ${archived ? `<button class="copy-archived-btn rounded-lg px-sm py-xs text-tertiary text-[12px] font-bold hover:bg-surface-container" data-id="${frEsc(task.id)}">إنشاء إصدار نشط</button>` : `
                           <button class="edit-btn rounded-lg px-sm py-xs text-primary text-[12px] font-bold hover:bg-primary-fixed" data-id="${frEsc(task.id)}">تعديل بإصدار جديد</button>
@@ -670,13 +674,18 @@ async function loadTemplates() {
                   <div class="p-sm sm:p-md">
                     ${['Morning', 'Evening', 'Both'].map(shift => {
                         const tasks = shifts[shift].slice().sort((a, b) => (frequencyRank[a.frequency || 'daily'] ?? 4) - (frequencyRank[b.frequency || 'daily'] ?? 4) || (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+                        const frequencies = [...new Set(tasks.map(task => task.frequency || 'daily'))];
                         return tasks.length ? `
                           <section class="mb-md last:mb-0">
                             <div class="mb-xs flex items-center justify-between gap-sm border-b border-outline-variant pb-xs">
                               <h4 class="font-bold text-primary text-body-sm">${shift === 'Both' ? 'الورديتان' : `الوردية ${SHIFT_LABELS[shift]}`}</h4>
                               <span class="text-[11px] text-on-surface-variant">${tasks.length} مهمة</span>
                             </div>
-                            <div class="overflow-hidden rounded-xl border border-outline-variant divide-y divide-outline-variant">${tasks.map(task => renderTask(task, archived)).join('')}</div>
+                            ${frequencies.map(frequency => {
+                                const frequencyTasks = tasks.filter(task => (task.frequency || 'daily') === frequency);
+                                const frequencyLabel = { daily: 'يومي', hourly: 'كل ساعة', monthly: 'شهري', weekly: 'أسبوعي' }[frequency] || frequency;
+                                return `<div class="mb-xs last:mb-0"><h5 class="mb-xs text-[12px] font-bold text-on-surface-variant">${frequencyLabel}</h5><div class="overflow-hidden rounded-xl border border-outline-variant divide-y divide-outline-variant" data-order-scope="${frEsc(JSON.stringify({ category: category || '', shift, frequency }))}">${frequencyTasks.map(task => renderTask(task, archived)).join('')}</div></div>`;
+                            }).join('')}
                           </section>` : '';
                     }).join('')}
                   </div>
@@ -736,6 +745,32 @@ async function loadTemplates() {
                 alert('تعذّر إنشاء الإصدار النشط الجديد.');
             }
         }));
+        container.querySelectorAll('.reorder-task-btn').forEach(btn => btn.addEventListener('click', async () => {
+            const card = btn.closest('[data-template-card]');
+            const scope = card?.parentElement;
+            const siblings = [...(scope?.querySelectorAll(':scope > [data-template-card]') || [])];
+            if (siblings.some(item => item.hidden) || btn.disabled) return;
+            const index = siblings.indexOf(card);
+            const other = siblings[index + (btn.dataset.direction === 'up' ? -1 : 1)];
+            if (!other || !other.querySelector('.reorder-task-btn')) return;
+            const buttons = scope.querySelectorAll('.reorder-task-btn');
+            buttons.forEach(button => { button.disabled = true; });
+            try {
+                const orderedCards = siblings.slice();
+                [orderedCards[index], orderedCards[index + (btn.dataset.direction === 'up' ? -1 : 1)]] = [orderedCards[index + (btn.dataset.direction === 'up' ? -1 : 1)], orderedCards[index]];
+                const orderedGroups = orderedCards.map(item => {
+                    const group = activeTemplateGroupById.get(item.dataset.templateId);
+                    if (!group) throw new Error('تعذر مطابقة إحدى المهام مع القوالب المحملة');
+                    return { templateIds: group.groupTemplateIds || [group.id] };
+                });
+                await ZamAPI.updateTemplateSortOrder(orderedGroups);
+                await loadTemplates();
+            } catch (error) {
+                console.error('تعذّر حفظ ترتيب المهام:', error);
+                alert('تعذّر تأكيد حفظ الترتيب. أُعيد تحميل الحالة من الخادم؛ تحقّق من الترتيب الظاهر قبل المحاولة مجددًا.');
+                await loadTemplates();
+            }
+        }));
         applyTemplateFilters();
     } catch (err) {
         console.error(err);
@@ -748,12 +783,17 @@ async function loadTemplates() {
 function applyTemplateFilters() {
     const query = (document.getElementById('template-search')?.value || '').trim().toLocaleLowerCase('ar');
     const frequency = document.getElementById('template-frequency-filter')?.value || 'all';
+    const reorderBlocked = !!query || frequency !== 'all';
     const cards = [...document.querySelectorAll('#templates-container [data-template-card]')];
     let visible = 0;
     cards.forEach(card => {
         const matches = (!query || card.textContent.toLocaleLowerCase('ar').includes(query)) && (frequency === 'all' || card.dataset.frequency === frequency);
         card.hidden = !matches;
         if (matches) visible++;
+    });
+    document.querySelectorAll('#templates-container .reorder-task-btn').forEach(button => {
+        button.disabled = reorderBlocked;
+        button.title = reorderBlocked ? 'امسح البحث والتصفية لتغيير الترتيب' : (button.dataset.direction === 'up' ? 'رفع' : 'خفض');
     });
     document.querySelectorAll('#templates-container details').forEach(group => {
         if (!group.querySelector('[data-template-card]')) return;

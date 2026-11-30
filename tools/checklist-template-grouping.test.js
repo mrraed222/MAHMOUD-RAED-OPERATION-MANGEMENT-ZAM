@@ -8,6 +8,7 @@ const root = path.join(__dirname, '..');
 const api = fs.readFileSync(path.join(root, 'assets', 'supabase-config.js'), 'utf8');
 const page = fs.readFileSync(path.join(root, 'manage-templates', 'index.html'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'supabase', 'migrations', '20261118182000_consolidate_checklist_template_groups.sql'), 'utf8');
+const reorderMigration = fs.readFileSync(path.join(root, 'supabase', 'migrations', '20261130155828_20261130165000_atomic_checklist_template_group_reorder.sql'), 'utf8');
 
 const branchHelper = api.match(/function zamTemplateBranchIds\(template\) \{[\s\S]*?\n\}/);
 assert.ok(branchHelper, 'template branch helper must remain available');
@@ -72,4 +73,37 @@ test('group editing and archiving use atomic RPCs without deleting historical te
   assert.match(migration, /NOTIFY pgrst, 'reload schema'/);
   assert.doesNotMatch(migration, /DELETE\s+FROM\s+public\.checklist_templates|DELETE\s+FROM\s+public\.checklist_logs|TRUNCATE/i);
   assert.match(migration, /لا يمكن دمج قوالب تختلف إعداداتها/);
+});
+
+test('active ordering controls are scoped by category, shift, and recurrence and update every duplicate row', () => {
+  assert.match(page, /data-order-scope=/);
+  assert.match(page, /canReorderTemplates && !archived && !isConfiguredRestroomTask/);
+  assert.match(page, /siblings\.some\(item => item\.hidden\)/);
+  assert.match(page, /!other\.querySelector\('\.reorder-task-btn'\)/);
+  assert.match(page, /const reorderBlocked = !!query \|\| frequency !== 'all'/);
+  assert.match(page, /updateTemplateSortOrder\(orderedGroups\)/);
+  assert.match(page, /templateIds: group\.groupTemplateIds \|\| \[group\.id\]/);
+  assert.match(api, /hasTemplateWritePermission/);
+  assert.match(api, /rpc\('has_admin_permission', \{ perm: 'templates' \}\)/);
+  assert.match(api, /rpc\('reorder_checklist_template_groups'/);
+  assert.match(api, /Number\(data\) !== templateIds\.length/);
+  assert.match(reorderMigration, /public\.has_admin_permission\('templates'\)/);
+  assert.match(reorderMigration, /GET DIAGNOSTICS v_updated_count = ROW_COUNT/);
+  assert.match(reorderMigration, /v_updated_count <> v_expected[\s\S]*?أُلغي الترتيب بالكامل/);
+  assert.match(reorderMigration, /REVOKE ALL ON FUNCTION public\.reorder_checklist_template_groups/);
+  assert.match(reorderMigration, /GRANT EXECUTE ON FUNCTION public\.reorder_checklist_template_groups[\s\S]*?TO authenticated/);
+  assert.doesNotMatch(reorderMigration, /CREATE POLICY|ALTER TABLE[\s\S]*?ROW LEVEL SECURITY/i);
+  assert.match(page, /!archived && !isConfiguredRestroomTask/);
+  assert.doesNotMatch(page.slice(page.indexOf('function renderGroups'), page.indexOf('const routineTemplates')), /reorder-task-btn.*archived/);
+  assert.match(page, /تعذّر تأكيد حفظ الترتيب\. أُعيد تحميل الحالة من الخادم/);
+  assert.match(page, /catch \(error\)[\s\S]*?await loadTemplates\(\);/);
+});
+
+test('supervisor and employee interfaces use stored order while keeping weekly tasks separate', () => {
+  const supervisor = fs.readFileSync(path.join(root, 'supervisor-checklist', 'index.html'), 'utf8');
+  const employee = fs.readFileSync(path.join(root, 'my-checklist', 'index.html'), 'utf8');
+  assert.match(supervisor, /Number\(a\.sort_order\) \|\| 0\) - \(Number\(b\.sort_order\) \|\| 0\)/);
+  assert.doesNotMatch(supervisor, /target_time \|\| '99:99'/);
+  assert.match(employee, /Number\(a\.sort_order\) \|\| 0\) - \(Number\(b\.sort_order\) \|\| 0\)/);
+  assert.match(employee, /const weekly = sorted\.filter\(task => task\.frequency === 'weekly'\)/);
 });

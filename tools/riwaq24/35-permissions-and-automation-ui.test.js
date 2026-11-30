@@ -35,6 +35,14 @@ test('automation page presents configuration counters without claiming delivery 
   assert.match(automation, /ليست إثباتًا لوصول البريد/);
 });
 
+test('automation page links manager summary to one email with both shifts and full-branch achievement', () => {
+  assert.match(automation, /shift-scope-help/);
+  assert.match(automation, /ملخص أداء التقارير يرسل بريدًا واحدًا يضم ملخص الصباحية والمسائية وإنجاز الفرع بالكامل/);
+  assert.match(automation, /if\(isFullSummary\)shift\.value='';shift\.disabled=isFullSummary/);
+  assert.match(automation, /s\.report_type==='manager_reports_summary'\?'الورديتان الصباحية والمسائية \+ إنجاز الفرع'/);
+  assert.match(automation, /s\.shift_type===currentShiftFilter\|\|s\.report_type==='manager_reports_summary'/);
+});
+
 test('report email is a branded dashboard summary with operational counters', () => {
   assert.match(emailFunction, /لوحة تقرير الوردية/);
   assert.match(emailFunction, /assets\/logo\/zam-logo\.png/);

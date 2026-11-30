@@ -62,6 +62,7 @@ export function isScheduledChecklistTask(task, date = new Date()) {
   return false;
 }
 
+/** @param {any} branch @param {Date|string|number} [asOf] */
 export function isBranchOperational(branch, asOf = new Date()) {
   if (!branch || typeof branch !== 'object') return false;
   const status = branch.lifecycle_status;
@@ -119,6 +120,110 @@ export function buildChecklistShiftSummary(templates, logs, { branchId, shiftTyp
   return [...categories.values()].sort((a, b) => a.category.localeCompare(b.category, 'ar'));
 }
 
+/** @param {Date|number} value */
+function riyadhDateString(value) {
+  const { year, month, day } = riyadhDateParts(value);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function reportSalesValue(report) {
+  const raw = report?.total_sales;
+  if (raw == null || (typeof raw === 'string' && raw.trim() === '')) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** Keep the newest report per branch/date/shift; ID ascending breaks timestamp ties deterministically. */
+export function dedupeDailyReports(reports) {
+  const groups = new Map();
+  for (const report of Array.isArray(reports) ? reports : []) {
+    const key = JSON.stringify([
+      report?.branch_id ?? null,
+      String(report?.report_date ?? '').slice(0, 10),
+      report?.shift_type ?? null,
+    ]);
+    const current = groups.get(key);
+    if (!current) {
+      groups.set(key, { report, duplicateCount: 0 });
+      continue;
+    }
+    current.duplicateCount += 1;
+    const candidateTime = Date.parse(report?.created_at || '');
+    const currentTime = Date.parse(current.report?.created_at || '');
+    const normalizedCandidateTime = Number.isFinite(candidateTime) ? candidateTime : Number.NEGATIVE_INFINITY;
+    const normalizedCurrentTime = Number.isFinite(currentTime) ? currentTime : Number.NEGATIVE_INFINITY;
+    if (normalizedCandidateTime > normalizedCurrentTime || (
+      normalizedCandidateTime === normalizedCurrentTime &&
+      String(report?.id ?? '').localeCompare(String(current.report?.id ?? '')) < 0
+    )) current.report = report;
+  }
+  return [...groups.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([, value]) => value);
+}
+
+/**
+ * @param {Array<any>} templates
+ * @param {Array<any>} logs
+ * @param {Array<any>} reports
+ * @param {{branchId?: string|null, shiftTypes?: string[], date?: Date|string|number}} [options]
+ */
+export function buildBranchPerformanceKpis(templates, logs, reports, { branchId, shiftTypes = SHIFTS, date } = {}) {
+  const shifts = (Array.isArray(shiftTypes) ? shiftTypes : []).filter(shift => SHIFTS.includes(shift));
+  const dateString = date == null ? riyadhDateString(new Date()) : (date instanceof Date || typeof date === 'number')
+    ? riyadhDateString(date)
+    : String(date).slice(0, 10);
+  const occurrenceDate = dateString;
+
+  const reportShifts = shifts.map(shiftType => {
+    const matching = (reports || []).filter(report =>
+      String(report?.branch_id) === String(branchId) && report?.shift_type === shiftType &&
+      (!dateString || String(report?.report_date || '').slice(0, 10) === dateString)
+    );
+    const canonical = dedupeDailyReports(matching);
+    const reportsForShift = canonical.map(row => row.report);
+    const salesValues = reportsForShift.map(reportSalesValue).filter(value => value !== null);
+    return {
+      shiftType,
+      submitted: reportsForShift.length > 0,
+      reportCount: reportsForShift.length,
+      duplicateReportCount: canonical.reduce((sum, row) => sum + row.duplicateCount, 0),
+      sales: salesValues.length ? salesValues.reduce((sum, value) => sum + value, 0) : null,
+      salesReportCount: salesValues.length,
+    };
+  });
+
+  const checklistByShift = shifts.map(shiftType => {
+    const rows = buildChecklistShiftSummary(templates, logs, { branchId, shiftType, date: occurrenceDate });
+    return {
+      shiftType,
+      total: rows.reduce((sum, row) => sum + row.total, 0),
+      done: rows.reduce((sum, row) => sum + row.done, 0),
+    };
+  });
+  const checklistTotal = checklistByShift.reduce((sum, row) => sum + row.total, 0);
+  const checklistDone = checklistByShift.reduce((sum, row) => sum + row.done, 0);
+  const deliveredShifts = reportShifts.filter(row => row.submitted).length;
+  const salesRows = reportShifts.filter(row => row.sales !== null);
+  const duplicateReportCount = reportShifts.reduce((sum, row) => sum + row.duplicateReportCount, 0);
+
+  return {
+    reportShifts,
+    deliveredShifts,
+    expectedShifts: shifts.length,
+    sales: salesRows.length ? salesRows.reduce((sum, row) => sum + row.sales, 0) : null,
+    salesReportCount: reportShifts.reduce((sum, row) => sum + row.salesReportCount, 0),
+    deliveredReportCount: reportShifts.reduce((sum, row) => sum + row.reportCount, 0),
+    duplicateReportCount,
+    checklistByShift,
+    checklist: {
+      total: checklistTotal,
+      done: checklistDone,
+      pending: checklistTotal - checklistDone,
+    },
+  };
+}
+
 /**
  * @param {Array<any>} templates
  * @param {Array<any>} logs
@@ -157,6 +262,7 @@ export function escapeHtml(value) {
   })[character]);
 }
 
+/** @param {any} request @param {(candidate: string) => Promise<boolean>|boolean} verifySecret */
 export async function authorizeAutomationRequest(request, verifySecret) {
   if (!request || request.method !== 'POST' || typeof verifySecret !== 'function') return false;
   const candidate = request.headers?.get('x-zam-automation-secret');

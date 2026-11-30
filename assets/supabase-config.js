@@ -1101,6 +1101,38 @@ const ZamAPI = {
         if (readError) throw readError;
         return data;
     },
+    async hasTemplateWritePermission() {
+        const me = ZamSession.get();
+        if (!me) return false;
+        await this.requireLiveAuth(me);
+        const { data, error } = await zamClient.rpc('has_admin_permission', { perm: 'templates' });
+        if (error) throw error;
+        return data === true;
+    },
+    async updateTemplateSortOrder(orderedGroups) {
+        if (!await this.hasTemplateWritePermission()) throw new Error('لا تملك صلاحية إدارة قوالب المهام');
+        if (!Array.isArray(orderedGroups) || orderedGroups.length < 2) throw new Error('ترتيب القوالب غير صالح');
+        const templateIds = [];
+        const groupIndexes = [];
+        const seenIds = new Set();
+        orderedGroups.forEach((group, index) => {
+            const ids = Array.isArray(group?.templateIds) ? group.templateIds.filter(Boolean) : [];
+            if (!ids.length || ids.some(id => seenIds.has(String(id)))) throw new Error('مجموعة القوالب غير صالحة أو مكررة');
+            ids.forEach(id => {
+                seenIds.add(String(id));
+                templateIds.push(id);
+                groupIndexes.push(index + 1);
+            });
+        });
+        if (templateIds.length < 2) throw new Error('لا يوجد عدد كافٍ من القوالب لإعادة الترتيب');
+        const { data, error } = await zamClient.rpc('reorder_checklist_template_groups', {
+            p_template_ids: templateIds,
+            p_group_indexes: groupIndexes
+        });
+        if (error) throw error;
+        if (Number(data) !== templateIds.length) throw new Error('لم يؤكد الخادم تحديث جميع القوالب');
+        return Number(data);
+    },
 
     // Draft multi-branch save path; requires the reviewed branch-scope migration/RPC.
     async saveTemplateWithBranches(id, payload, branchIds, allBranches) {

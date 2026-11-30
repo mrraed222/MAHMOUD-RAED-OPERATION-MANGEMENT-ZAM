@@ -755,9 +755,7 @@ function renderChecklist(templates, logsByTemplate) {
     filteredTemplates.sort((a, b) => {
         const weeklyOrder = Number(a.frequency === 'weekly') - Number(b.frequency === 'weekly');
         if (weeklyOrder) return weeklyOrder;
-        if (activeSubTab !== 'my-tasks') return 0;
-        if (currentShift === 'Evening') return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
-        return String(a.target_time || '99:99').slice(0, 5).localeCompare(String(b.target_time || '99:99').slice(0, 5));
+        return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
     });
     if (!filteredTemplates.length) {
         const summaryProgress = document.getElementById('summary-progress');

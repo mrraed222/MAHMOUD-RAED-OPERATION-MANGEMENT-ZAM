@@ -8,9 +8,9 @@ const source = fs.readFileSync(path.join(__dirname, '../../automation-settings/i
 function pageHarness({gate = Promise.resolve({ allowed: true }), schedules = [], recipients = [], failSchedules = 0, failRecipients = 0} = {}) {
   const elements = new Map();
   const make = id => {
-    if (!elements.has(id)) elements.set(id, {id, disabled: false, textContent: '', innerHTML: '', checked: false,
-      value: '', dataset: {}, children: [], attrs: {}, setAttribute(k,v){this.attrs[k]=v}, getAttribute(k){return this.attrs[k]},
-      append(x){this.children.push(x)}, querySelector(){return null}, querySelectorAll(){return []}, addEventListener(){}});
+    if (!elements.has(id)) elements.set(id, {id, disabled: false, hidden: true, textContent: '', innerHTML: '', checked: false,
+      value: '', dataset: {}, children: [], attrs: {}, listeners: {}, setAttribute(k,v){this.attrs[k]=v}, getAttribute(k){return this.attrs[k]},
+      append(x){this.children.push(x)}, querySelector(){return null}, querySelectorAll(){return []}, addEventListener(name,handler){this.listeners[name]=handler}});
     return elements.get(id);
   };
   const ids = [...source.matchAll(/id="([^"]+)"/g)].map(m => m[1]); ids.forEach(make);
@@ -95,4 +95,26 @@ test('denied or stalled authorization does not start data loads and timeout clea
   resolveGate({allowed:false,error:{code:'NO_ACCESS'}});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.length,0);
+});
+
+test('automation page forces the performance summary to both shifts and reveals its scope explanation', () => {
+  const {elements} = pageHarness();
+  const reportType = elements.get('new-report-type');
+  const shiftType = elements.get('new-shift-type');
+  const scopeHelp = elements.get('shift-scope-help');
+  reportType.value = 'manager_reports_summary';
+  reportType.listeners.change();
+  assert.equal(shiftType.value, '', 'manager performance summary must cover all shifts');
+  assert.equal(shiftType.disabled, true);
+  assert.equal(scopeHelp.hidden, false);
+  reportType.value = 'checklist_summary';
+  reportType.listeners.change();
+  assert.equal(shiftType.disabled, false, 'other schedule types retain shift selection');
+  assert.equal(scopeHelp.hidden, true);
+});
+
+test('saved manager summary displays its effective two-shift and whole-branch scope', async () => {
+  const {elements} = pageHarness({schedules:[{id:'manager-summary',report_type:'manager_reports_summary',shift_type:'Morning',is_active:true,send_time:'21:00'}]});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(elements.get('schedules-list').innerHTML,/الورديتان الصباحية والمسائية \+ إنجاز الفرع/);
 });

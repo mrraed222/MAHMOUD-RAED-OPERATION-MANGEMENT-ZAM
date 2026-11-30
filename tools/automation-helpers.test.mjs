@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  buildBranchPerformanceKpis,
   buildChecklistShiftSummary,
   buildPendingEmployeeTasks,
+  dedupeDailyReports,
   escapeHtml,
   isChecklistComplete,
   isBranchOperational,
@@ -101,6 +103,83 @@ test('summary splits Both tasks by shift and counts only matching completed logs
   ]);
 });
 
+test('branch performance separates delivered zero sales from a missing shift report and uses scoped checklist counts', () => {
+  const tasks = [
+    baseTask({ id: 'morning-task', shift_type: 'Morning' }),
+    baseTask({ id: 'evening-task', shift_type: 'Evening' }),
+    baseTask({ id: 'other-branch-task', branch_id: 'branch-2' }),
+    baseTask({ id: 'hourly-task', frequency: 'hourly' }),
+  ];
+  const logs = [
+    { template_id: 'morning-task', branch_id: branchId, execution_date: date, shift_type: 'Morning', status: 'completed' },
+    { template_id: 'evening-task', branch_id: branchId, execution_date: date, shift_type: 'Evening', status: 'flagged' },
+    { template_id: 'other-branch-task', branch_id: 'branch-2', execution_date: date, shift_type: 'Morning', status: 'completed' },
+    { template_id: 'morning-task', branch_id: branchId, execution_date: '2026-11-15', shift_type: 'Morning', status: 'completed' },
+  ];
+  const reports = [
+    { id: 'zero-sales', branch_id: branchId, report_date: date, shift_type: 'Morning', total_sales: 0 },
+    { id: 'other-branch', branch_id: 'branch-2', report_date: date, shift_type: 'Morning', total_sales: 950 },
+    { id: 'wrong-date', branch_id: branchId, report_date: '2026-11-15', shift_type: 'Evening', total_sales: 800 },
+  ];
+
+  const stats = buildBranchPerformanceKpis(tasks, logs, reports, { branchId, shiftTypes: ['Morning', 'Evening'], date });
+  assert.deepEqual(stats.reportShifts, [
+    { shiftType: 'Morning', submitted: true, reportCount: 1, duplicateReportCount: 0, sales: 0, salesReportCount: 1 },
+    { shiftType: 'Evening', submitted: false, reportCount: 0, duplicateReportCount: 0, sales: null, salesReportCount: 0 },
+  ]);
+  assert.equal(stats.deliveredShifts, 1);
+  assert.equal(stats.expectedShifts, 2);
+  assert.equal(stats.sales, 0, 'a recorded zero must remain a real sales value');
+  assert.equal(stats.checklist.total, 2);
+  assert.equal(stats.checklist.done, 1);
+  assert.equal(stats.checklist.pending, 1);
+  assert.deepEqual(stats.checklistByShift, [
+    { shiftType: 'Morning', total: 1, done: 1 },
+    { shiftType: 'Evening', total: 1, done: 0 },
+  ]);
+
+  const statsFromRiyadhDate = buildBranchPerformanceKpis([], [], [reports[0]], {
+    branchId, shiftTypes: ['Morning'], date: new Date('2026-11-15T21:30:00.000Z'),
+  });
+  assert.equal(statsFromRiyadhDate.reportShifts[0].submitted, true);
+  assert.equal(statsFromRiyadhDate.sales, 0);
+});
+
+test('a delivered report without numeric sales remains delivered while sales stay unavailable', () => {
+  const stats = buildBranchPerformanceKpis([], [], [
+    { branch_id: branchId, report_date: date, shift_type: 'Morning', total_sales: null },
+    { branch_id: branchId, report_date: date, shift_type: 'Morning', total_sales: '' },
+  ], { branchId, shiftTypes: ['Morning'], date });
+  assert.equal(stats.reportShifts[0].submitted, true);
+  assert.equal(stats.reportShifts[0].reportCount, 1);
+  assert.equal(stats.reportShifts[0].duplicateReportCount, 1);
+  assert.equal(stats.deliveredReportCount, 1);
+  assert.equal(stats.duplicateReportCount, 1);
+  assert.equal(stats.reportShifts[0].sales, null);
+  assert.equal(stats.sales, null);
+  assert.equal(stats.salesReportCount, 0);
+});
+
+test('duplicate reports use the newest created_at, break ties by lowest ID, and do not inflate sales or report totals', () => {
+  const reports = [
+    { id: 'z-later-id', branch_id: branchId, report_date: date, shift_type: 'Morning', total_sales: 700, created_at: '2026-11-16T10:00:00Z' },
+    { id: 'a-older', branch_id: branchId, report_date: date, shift_type: 'Morning', total_sales: 300, created_at: '2026-11-16T09:00:00Z' },
+    { id: 'a-tie-winner', branch_id: branchId, report_date: date, shift_type: 'Morning', total_sales: 500, created_at: '2026-11-16T10:00:00Z' },
+    { id: 'other-shift', branch_id: branchId, report_date: date, shift_type: 'Evening', total_sales: 90, created_at: '2026-11-16T10:00:00Z' },
+  ];
+
+  const canonical = dedupeDailyReports(reports);
+  assert.equal(canonical.length, 2);
+  assert.equal(canonical.find(row => row.report.shift_type === 'Morning').report.id, 'a-tie-winner');
+  assert.equal(canonical.find(row => row.report.shift_type === 'Morning').duplicateCount, 2);
+
+  const stats = buildBranchPerformanceKpis([], [], reports, { branchId, shiftTypes: ['Morning', 'Evening'], date });
+  assert.equal(stats.sales, 590);
+  assert.equal(stats.deliveredReportCount, 2);
+  assert.equal(stats.salesReportCount, 2);
+  assert.equal(stats.duplicateReportCount, 2);
+});
+
 test('pending tasks require the employee, branch, shift, category and a completed matching occurrence', () => {
   const tasks = [
     baseTask({ id: 'done' }),
@@ -142,11 +221,34 @@ test('status matching is case-insensitive and HTML output escapes untrusted text
   assert.equal(escapeHtml(`<a title="x">O'Reilly & Co</a>`), '&lt;a title=&quot;x&quot;&gt;O&#39;Reilly &amp; Co&lt;/a&gt;');
 });
 
-test('scheduled email escapes supervisor names and target times before HTML interpolation', () => {
+test('scheduled email escapes supervisor names and builds task reminders through escaped alert cards', () => {
   const source = readFileSync(new URL('../supabase-functions/run-scheduled-automations/index.ts', import.meta.url), 'utf8');
   assert.match(source, /escapeHtml\(sup\.full_name \|\| ''\)/);
-  assert.match(source, /escapeHtml\(String\(t\.target_time\)\.slice\(0, 5\)\)/);
-  assert.match(source, /escapeHtml\(String\(t\)\.slice\(0, 5\)\)/);
+  assert.match(source, /function alertBanner\(title: string, detail: string\)[\s\S]*?escapeHtml\(detail\)/);
+  assert.match(source, /function alertTaskCard\(title: string, metadata: string, note = ''\)[\s\S]*?escapeHtml\(title\)[\s\S]*?escapeHtml\(metadata\)/);
+  assert.match(source, /alertBanner\('حان موعد تنفيذ المهمة', `موعد التنفيذ \$\{String\(t\.target_time\)\.slice\(0, 5\)\}/);
+});
+
+test('manager report summary renders active-branch KPI cards and only includes sales for submitted reports', () => {
+  const source = readFileSync(new URL('../supabase-functions/run-scheduled-automations/index.ts', import.meta.url), 'utf8');
+  assert.match(source, /buildBranchPerformanceKpis\(allTemplates, logsForScheduledWork, reportsOnScheduleDate/);
+  assert.match(source, /const scopeBranches = sch\.branch_id \? operationalBranches\.filter/);
+  assert.match(source, /branchPerformance\.map\(\(row: any\) => branchPerformanceCard/);
+  assert.match(source, /const shiftTypes = \['Morning', 'Evening'\]/);
+  assert.match(source, /Morning: 'ملخص الوردية الصباحية'/);
+  assert.match(source, /Evening: 'ملخص الوردية المسائية'/);
+  assert.match(source, /sectionTitle\('ملخص إنجاز الفرع بالكامل'\)/);
+  assert.match(source, /const salesValue = submitted && report\.salesReportCount \? formatRiyal\(report\.sales\) : 'غير متوفر'/);
+  assert.match(source, /const shifts = \['Morning', 'Evening'\]/);
+  assert.match(source, /salesReportCount \? formatRiyal\(totalSales\) : 'غير متوفر'/);
+  assert.match(source, /emailKpiCell\('تقارير الورديات المسلّمة'/);
+  assert.match(source, /emailKpiCell\('التشيك ليست المنفذة'/);
+  assert.match(source, /function escapeEmailTextWithIsolatedRatios[\s\S]*?<bdi dir="ltr" style="unicode-bidi:isolate;white-space:nowrap;">/);
+  assert.match(source, /font-size:15px;white-space:nowrap/);
+  assert.match(source, /dedupeDailyReports\(rawScopeReports\)/);
+  assert.match(source, /استُبعد \$\{duplicateReportCount\} تقرير مكرر/);
+  assert.match(source, /team_status,created_at/);
+  assert.doesNotMatch(source, /scopeReports\.reduce\(\(s: number, r: any\) => s \+ \(Number\(r\.total_sales\) \|\| 0\)/);
 });
 
 test('planned branches stay out of automation until lifecycle status is explicitly operational', () => {
