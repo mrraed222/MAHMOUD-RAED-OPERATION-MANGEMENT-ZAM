@@ -560,7 +560,18 @@ function templateOrderCards(scope) {
 
 function moveTemplateCard(card, target, position) {
     if (!card || !target || card === target || card.parentElement !== target.parentElement) return false;
-    card.parentElement.insertBefore(card, position === 'before' ? target : target.nextSibling);
+    const scope = card.parentElement;
+    const cards = templateOrderCards(scope);
+    const fromIndex = cards.indexOf(card);
+    const targetIndex = cards.indexOf(target);
+    if (fromIndex < 0 || targetIndex < 0) return false;
+    const insertIndex = targetIndex + (position === 'before' ? 0 : 1);
+    // Keep the dragged card in the DOM: moving it releases pointer capture and keyboard focus.
+    if (fromIndex < insertIndex) {
+        cards.slice(fromIndex + 1, insertIndex).forEach(sibling => scope.insertBefore(sibling, card));
+    } else if (fromIndex > insertIndex) {
+        cards.slice(insertIndex, fromIndex).reverse().forEach(sibling => scope.insertBefore(sibling, card.nextSibling));
+    }
     return true;
 }
 
@@ -635,14 +646,12 @@ async function saveTemplateReorder(interaction) {
         announceTemplateReorder('تعذّر تأكيد حفظ الترتيب؛ تحقّق من الترتيب الظاهر قبل المحاولة مجددًا.');
     } finally {
         interaction.scope.removeAttribute('aria-busy');
-        if (keyboardMode) {
-            const nextHandle = [...document.querySelectorAll('#templates-container .template-drag-handle')]
-                .find(handle => handle.closest('[data-template-card]')?.dataset.templateId === focusId);
-            if (nextHandle) {
-                const groupDetails = nextHandle.closest('details');
-                if (groupDetails) groupDetails.open = true;
-                nextHandle.focus();
-            }
+        const nextHandle = [...document.querySelectorAll('#templates-container .template-drag-handle')]
+            .find(handle => handle.closest('[data-template-card]')?.dataset.templateId === focusId);
+        if (nextHandle) {
+            const groupDetails = nextHandle.closest('details');
+            if (groupDetails) groupDetails.open = true;
+            if (keyboardMode) nextHandle.focus();
         }
     }
 }
@@ -674,6 +683,7 @@ function installTemplateReorderInteractions(container) {
         if (event.key === 'Escape') {
             event.preventDefault();
             cancelTemplateReorder(interaction, 'تم إلغاء تغيير ترتيب المهمة.');
+            handle.focus({ preventScroll: true });
             return;
         }
         if (activate) {

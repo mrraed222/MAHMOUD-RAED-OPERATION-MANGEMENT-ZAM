@@ -161,6 +161,25 @@ test('drag movement changes order only within its parent and its contiguous reor
   assert.deepEqual(Array.from(context.templateReorderSegment(split.scope, split.cards[3]), card => card.id), ['fourth', 'fifth']);
 });
 
+test('every before/after move preserves the dragged card and matches the expected order', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  for (const source of ids) for (const target of ids) for (const position of ['before', 'after']) {
+    if (source === target) continue;
+    const { scope, cards } = mockOrderScope(ids);
+    const card = cards[ids.indexOf(source)];
+    const insertBefore = scope.insertBefore;
+    scope.insertBefore = function (node, reference) {
+      assert.notEqual(node, card, 'the captured/focused card must not be moved');
+      return insertBefore.call(this, node, reference);
+    };
+    const expected = ids.filter(id => id !== source);
+    const targetIndex = expected.indexOf(target);
+    expected.splice(targetIndex + (position === 'after' ? 1 : 0), 0, source);
+    assert.equal(context.moveTemplateCard(card, cards[ids.indexOf(target)], position), true);
+    assert.deepEqual(scope.children.map(item => item.id), expected, `${source} ${position} ${target}`);
+  }
+});
+
 test('supervisor and employee interfaces use stored order while keeping weekly tasks separate', () => {
   const supervisor = fs.readFileSync(path.join(root, 'supervisor-checklist', 'index.html'), 'utf8');
   const employee = fs.readFileSync(path.join(root, 'my-checklist', 'index.html'), 'utf8');
