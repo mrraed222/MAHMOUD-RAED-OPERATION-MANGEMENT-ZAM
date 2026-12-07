@@ -118,6 +118,10 @@ body.zam-page main > div{max-width:1200px}
 #templates-container details>summary::-webkit-details-marker{display:none}#templates-container details>summary:focus-visible{outline:3px solid #217a5e;outline-offset:2px}
 #templates-container details article{gap:18px}#templates-container details article>div:last-child{min-width:190px;align-self:stretch;align-content:start;padding-inline-start:14px;border-inline-start:1px solid #e7ece7}
 #templates-container details article button{min-height:42px;white-space:normal}#restroom-setup-slot:empty{display:none}
+#templates-container .template-drag-handle{display:inline-flex;flex:0 0 44px;align-items:center;justify-content:center;width:44px;min-height:44px;touch-action:none;cursor:grab;color:#50645a;background:#fff;border:1px solid #d6e0d8;border-radius:9px}
+#templates-container .template-drag-handle:active{cursor:grabbing}#templates-container .template-drag-handle:disabled{cursor:not-allowed;opacity:.45}
+#templates-container [data-template-card].template-dragging{opacity:.55;outline:2px dashed #217a5e;outline-offset:-3px}
+#templates-container [data-template-card].template-drop-target{box-shadow:inset 0 3px 0 #217a5e}
 #template-modal[aria-hidden="false"],#fridge-modal[aria-hidden="false"]{overscroll-behavior:contain}
 @media(max-width:760px){.page-intro{grid-template-columns:1fr;padding:16px!important}.page-intro:after{font-size:11px}.template-tools{grid-template-columns:1fr;padding:12px}.template-tools .tool-count{justify-self:start}.template-tools input,.template-tools select{min-height:46px}#templates-container details article>div:last-child{min-width:0;padding:10px 0 0;border-inline-start:0;border-top:1px solid #e7ece7}#templates-container details article button{flex:1 1 auto}}
 @media(min-width:761px) and (max-width:980px){body.zam-page header.fixed{padding-inline:20px}.template-tools{grid-template-columns:1fr 1fr}.template-tools .tool-count{grid-column:1/-1}}
@@ -153,10 +157,12 @@ body.zam-page main > div{max-width:1200px}
     <label for="template-frequency-filter">التكرار<select id="template-frequency-filter"><option value="all">كل التكرارات</option><option value="daily">يومي</option><option value="weekly">أسبوعي</option><option value="monthly">شهري</option><option value="hourly">كل ساعة</option></select></label>
     <span class="tool-count" id="template-search-count" role="status" aria-live="polite">تظهر القوالب النشطة والأسبوعية والأرشيف أدناه.</span>
   </section>
+  <p id="template-reorder-help" class="mb-sm text-[12px] leading-6 text-on-surface-variant">لترتيب المهام، اسحب مقبض الترتيب وأفلته داخل الفئة والوردية والتكرار نفسها. بلوحة المفاتيح: حدّد المقبض بـ Space أو Enter، حرّك بالأسهم، ثم أكّد بـ Space أو Enter؛ استخدم Esc للإلغاء.</p>
   <div id="restroom-setup-slot" class="mb-md" aria-live="polite"></div>
   <div id="templates-container" aria-live="polite" aria-busy="true">
     <p class="rounded-xl border border-outline-variant bg-white p-md text-on-surface-variant text-body-sm" role="status">جارِ تحميل القوالب والإصدارات المحفوظة…</p>
   </div>
+  <p id="template-reorder-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 </div></main>
 
 <!-- Modal إضافة/تعديل -->
@@ -548,6 +554,219 @@ function collapseActiveTemplateGroups(templates) {
     });
 }
 
+function templateOrderCards(scope) {
+    return [...(scope?.querySelectorAll(':scope > [data-template-card]') || [])];
+}
+
+function moveTemplateCard(card, target, position) {
+    if (!card || !target || card === target || card.parentElement !== target.parentElement) return false;
+    card.parentElement.insertBefore(card, position === 'before' ? target : target.nextSibling);
+    return true;
+}
+
+function templateReorderSegment(scope, card) {
+    const cards = templateOrderCards(scope);
+    const index = cards.indexOf(card);
+    if (index < 0 || !card.querySelector('.template-drag-handle')) return [];
+    let start = index;
+    let end = index;
+    while (start > 0 && cards[start - 1].querySelector('.template-drag-handle')) start--;
+    while (end < cards.length - 1 && cards[end + 1].querySelector('.template-drag-handle')) end++;
+    return cards.slice(start, end + 1);
+}
+
+let templateReorderInteraction = null;
+let templateReorderListenersInstalled = false;
+
+function announceTemplateReorder(message) {
+    const status = document.getElementById('template-reorder-status');
+    if (status) status.textContent = message;
+}
+
+function clearTemplateReorderInteraction(interaction) {
+    if (!interaction) return;
+    interaction.originalCards.forEach(card => {
+        card.classList.remove('template-dragging', 'template-drop-target');
+        card.querySelector('.template-drag-handle')?.setAttribute('aria-pressed', 'false');
+    });
+    interaction.scope.querySelectorAll('.template-drop-target').forEach(card => card.classList.remove('template-drop-target'));
+    if (templateReorderInteraction === interaction) templateReorderInteraction = null;
+}
+
+function cancelTemplateReorder(interaction, message) {
+    if (!interaction) return;
+    interaction.originalCards.forEach(card => interaction.scope.appendChild(card));
+    clearTemplateReorderInteraction(interaction);
+    announceTemplateReorder(message);
+}
+
+async function saveTemplateReorder(interaction) {
+    if (!interaction || templateReorderInteraction !== interaction) return;
+    const query = (document.getElementById('template-search')?.value || '').trim();
+    const frequency = document.getElementById('template-frequency-filter')?.value || 'all';
+    if (query || frequency !== 'all' || templateOrderCards(interaction.scope).some(card => card.hidden)) {
+        cancelTemplateReorder(interaction, 'أُلغي الترتيب بسبب تفعيل البحث أو التصفية.');
+        return;
+    }
+    const orderedCards = templateOrderCards(interaction.scope);
+    const changed = orderedCards.some((card, index) => card !== interaction.originalCards[index]);
+    const focusId = interaction.card.dataset.templateId;
+    const keyboardMode = interaction.mode === 'keyboard';
+    clearTemplateReorderInteraction(interaction);
+    if (!changed) {
+        announceTemplateReorder('لم يتغير ترتيب المهام.');
+        return;
+    }
+    interaction.scope.setAttribute('aria-busy', 'true');
+    interaction.scope.querySelectorAll('.template-drag-handle').forEach(handle => { handle.disabled = true; });
+    try {
+        const orderedGroups = orderedCards.map(card => {
+            const group = activeTemplateGroupById.get(card.dataset.templateId);
+            if (!group) throw new Error('تعذر مطابقة إحدى المهام مع القوالب المحملة');
+            return { templateIds: group.groupTemplateIds || [group.id] };
+        });
+        await ZamAPI.updateTemplateSortOrder(orderedGroups);
+        await loadTemplates();
+        announceTemplateReorder('تم حفظ ترتيب المهام.');
+    } catch (error) {
+        console.error('تعذّر حفظ ترتيب المهام:', error);
+        alert('تعذّر تأكيد حفظ الترتيب. أُعيد تحميل الحالة من الخادم؛ تحقّق من الترتيب الظاهر قبل المحاولة مجددًا.');
+        await loadTemplates();
+        announceTemplateReorder('تعذّر تأكيد حفظ الترتيب؛ تحقّق من الترتيب الظاهر قبل المحاولة مجددًا.');
+    } finally {
+        interaction.scope.removeAttribute('aria-busy');
+        if (keyboardMode) {
+            const nextHandle = [...document.querySelectorAll('#templates-container .template-drag-handle')]
+                .find(handle => handle.closest('[data-template-card]')?.dataset.templateId === focusId);
+            if (nextHandle) {
+                const groupDetails = nextHandle.closest('details');
+                if (groupDetails) groupDetails.open = true;
+                nextHandle.focus();
+            }
+        }
+    }
+}
+
+function installTemplateReorderInteractions(container) {
+    if (templateReorderListenersInstalled) return;
+    templateReorderListenersInstalled = true;
+
+    container.addEventListener('keydown', event => {
+        const handle = event.target.closest?.('.template-drag-handle');
+        if (!handle || event.repeat) return;
+        const activate = event.key === ' ' || event.key === 'Enter';
+        const interaction = templateReorderInteraction;
+        if (interaction && interaction.handle !== handle) return;
+        if (!interaction && activate) {
+            if (handle.disabled) return;
+            event.preventDefault();
+            const card = handle.closest('[data-template-card]');
+            const scope = card?.parentElement;
+            const originalCards = templateOrderCards(scope);
+            if (!card || originalCards.length < 2) return;
+            templateReorderInteraction = { mode: 'keyboard', handle, card, scope, originalCards, allowedCards: templateReorderSegment(scope, card), moved: false };
+            handle.setAttribute('aria-pressed', 'true');
+            card.classList.add('template-dragging');
+            announceTemplateReorder(`تم تحديد ${card.querySelector('h4')?.textContent.trim() || 'المهمة'}؛ استخدم السهمين للتحريك، ثم Space أو Enter للحفظ، أو Esc للإلغاء.`);
+            return;
+        }
+        if (!interaction) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            cancelTemplateReorder(interaction, 'تم إلغاء تغيير ترتيب المهمة.');
+            return;
+        }
+        if (activate) {
+            event.preventDefault();
+            saveTemplateReorder(interaction);
+            return;
+        }
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        const currentCards = templateOrderCards(interaction.scope);
+        const currentIndex = currentCards.indexOf(interaction.card);
+        const step = event.key === 'ArrowUp' ? -1 : 1;
+        const target = currentCards[currentIndex + step];
+        if (!target || !interaction.allowedCards.includes(target)) return;
+        if (moveTemplateCard(interaction.card, target, step < 0 ? 'before' : 'after')) {
+            const newPosition = templateOrderCards(interaction.scope).indexOf(interaction.card) + 1;
+            announceTemplateReorder(`موضع ${interaction.card.querySelector('h4')?.textContent.trim() || 'المهمة'}: ${newPosition} من ${currentCards.length}. أكّد بـ Space أو Enter للحفظ.`);
+        }
+    });
+
+    container.addEventListener('focusout', event => {
+        const interaction = templateReorderInteraction;
+        if (interaction?.mode !== 'keyboard' || event.target !== interaction.handle) return;
+        queueMicrotask(() => {
+            if (templateReorderInteraction === interaction && document.activeElement !== interaction.handle) {
+                cancelTemplateReorder(interaction, 'غادر التركيز مقبض الترتيب؛ أُلغي التغيير.');
+            }
+        });
+    });
+
+    container.addEventListener('pointerdown', event => {
+        const handle = event.target.closest?.('.template-drag-handle');
+        if (!handle || handle.disabled || !event.isPrimary || event.button !== 0 || templateReorderInteraction) return;
+        const card = handle.closest('[data-template-card]');
+        const scope = card?.parentElement;
+        const originalCards = templateOrderCards(scope);
+        if (!card || originalCards.length < 2) return;
+        event.preventDefault();
+        handle.focus({ preventScroll: true });
+        templateReorderInteraction = {
+            mode: 'pointer', handle, card, scope, originalCards,
+            allowedCards: templateReorderSegment(scope, card), pointerId: event.pointerId,
+            startX: event.clientX, startY: event.clientY, moved: false
+        };
+        try { handle.setPointerCapture(event.pointerId); } catch (_) { /* Window listeners below provide the fallback. */ }
+    });
+
+    window.addEventListener('pointermove', event => {
+        const interaction = templateReorderInteraction;
+        if (!interaction || interaction.mode !== 'pointer' || interaction.pointerId !== event.pointerId) return;
+        if (!interaction.moved && Math.hypot(event.clientX - interaction.startX, event.clientY - interaction.startY) < 6) return;
+        event.preventDefault();
+        if (!interaction.moved) {
+            interaction.moved = true;
+            interaction.card.classList.add('template-dragging');
+            interaction.handle.setAttribute('aria-pressed', 'true');
+            announceTemplateReorder('جارٍ نقل المهمة؛ اترك المقبض لحفظ الترتيب.');
+        }
+        const underPointer = document.elementFromPoint(event.clientX, event.clientY);
+        const target = underPointer?.closest?.('[data-template-card]');
+        if (!target || target === interaction.card || !interaction.allowedCards.includes(target)) return;
+        interaction.scope.querySelectorAll('.template-drop-target').forEach(card => card.classList.remove('template-drop-target'));
+        const rect = target.getBoundingClientRect();
+        const position = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+        moveTemplateCard(interaction.card, target, position);
+        target.classList.add('template-drop-target');
+    });
+
+    window.addEventListener('pointerup', event => {
+        const interaction = templateReorderInteraction;
+        if (!interaction || interaction.mode !== 'pointer' || interaction.pointerId !== event.pointerId) return;
+        if (interaction.moved) saveTemplateReorder(interaction);
+        else clearTemplateReorderInteraction(interaction);
+    });
+
+    window.addEventListener('pointercancel', event => {
+        const interaction = templateReorderInteraction;
+        if (!interaction || interaction.mode !== 'pointer' || interaction.pointerId !== event.pointerId) return;
+        cancelTemplateReorder(interaction, 'أُلغي السحب ولم يتغير ترتيب المهام.');
+    });
+
+    window.addEventListener('lostpointercapture', event => {
+        const interaction = templateReorderInteraction;
+        if (!interaction || interaction.mode !== 'pointer' || interaction.pointerId !== event.pointerId || event.target !== interaction.handle) return;
+        cancelTemplateReorder(interaction, 'فُقد التقاط المؤشر؛ أُلغي السحب ولم يُحفظ أي تغيير.');
+    }, true);
+
+    window.addEventListener('blur', () => {
+        const interaction = templateReorderInteraction;
+        if (interaction) cancelTemplateReorder(interaction, 'انتهى الترتيب عند مغادرة النافذة؛ أُلغي التغيير.');
+    });
+}
+
 async function loadTemplates() {
     const container = document.getElementById('templates-container');
     try {
@@ -643,7 +862,7 @@ async function loadTemplates() {
                         </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-xs shrink-0 border-t border-outline-variant pt-sm sm:border-0 sm:pt-0">
-                        ${canReorderTemplates && !archived && !isConfiguredRestroomTask ? `<div class="flex items-center gap-xs" role="group" aria-label="ترتيب المهمة ${frEsc(task.task_title)}"><button type="button" class="reorder-task-btn min-h-[44px] min-w-[44px] rounded-lg px-sm py-xs text-primary text-[12px] font-bold hover:bg-primary-fixed disabled:opacity-40" data-id="${frEsc(task.id)}" data-direction="up" aria-label="رفع ${frEsc(task.task_title)}" title="رفع">↑</button><button type="button" class="reorder-task-btn min-h-[44px] min-w-[44px] rounded-lg px-sm py-xs text-primary text-[12px] font-bold hover:bg-primary-fixed disabled:opacity-40" data-id="${frEsc(task.id)}" data-direction="down" aria-label="خفض ${frEsc(task.task_title)}" title="خفض">↓</button></div>` : ''}
+                        ${canReorderTemplates && !archived && !isConfiguredRestroomTask ? `<div class="flex items-center gap-xs" role="group" aria-label="ترتيب المهمة ${frEsc(task.task_title)}"><button type="button" class="template-drag-handle" aria-label="إعادة ترتيب ${frEsc(task.task_title)}" aria-describedby="template-reorder-help" aria-pressed="false" title="اسحب لتحريك المهمة؛ للوحة المفاتيح استخدم Space أو Enter ثم الأسهم"><span class="material-symbols-outlined" aria-hidden="true">drag_indicator</span></button></div>` : ''}
                         ${!archived && task.task_type === 'fridge_temps' ? `<button class="fridges-btn rounded-lg px-sm py-xs text-tertiary text-[12px] font-bold hover:bg-surface-container" data-id="${frEsc(task.id)}">🧊 إدارة الثلاجات</button>` : ''}
                         ${archived ? `<button class="copy-archived-btn rounded-lg px-sm py-xs text-tertiary text-[12px] font-bold hover:bg-surface-container" data-id="${frEsc(task.id)}">إنشاء إصدار نشط</button>` : `
                           <button class="edit-btn rounded-lg px-sm py-xs text-primary text-[12px] font-bold hover:bg-primary-fixed" data-id="${frEsc(task.id)}">تعديل بإصدار جديد</button>
@@ -745,32 +964,7 @@ async function loadTemplates() {
                 alert('تعذّر إنشاء الإصدار النشط الجديد.');
             }
         }));
-        container.querySelectorAll('.reorder-task-btn').forEach(btn => btn.addEventListener('click', async () => {
-            const card = btn.closest('[data-template-card]');
-            const scope = card?.parentElement;
-            const siblings = [...(scope?.querySelectorAll(':scope > [data-template-card]') || [])];
-            if (siblings.some(item => item.hidden) || btn.disabled) return;
-            const index = siblings.indexOf(card);
-            const other = siblings[index + (btn.dataset.direction === 'up' ? -1 : 1)];
-            if (!other || !other.querySelector('.reorder-task-btn')) return;
-            const buttons = scope.querySelectorAll('.reorder-task-btn');
-            buttons.forEach(button => { button.disabled = true; });
-            try {
-                const orderedCards = siblings.slice();
-                [orderedCards[index], orderedCards[index + (btn.dataset.direction === 'up' ? -1 : 1)]] = [orderedCards[index + (btn.dataset.direction === 'up' ? -1 : 1)], orderedCards[index]];
-                const orderedGroups = orderedCards.map(item => {
-                    const group = activeTemplateGroupById.get(item.dataset.templateId);
-                    if (!group) throw new Error('تعذر مطابقة إحدى المهام مع القوالب المحملة');
-                    return { templateIds: group.groupTemplateIds || [group.id] };
-                });
-                await ZamAPI.updateTemplateSortOrder(orderedGroups);
-                await loadTemplates();
-            } catch (error) {
-                console.error('تعذّر حفظ ترتيب المهام:', error);
-                alert('تعذّر تأكيد حفظ الترتيب. أُعيد تحميل الحالة من الخادم؛ تحقّق من الترتيب الظاهر قبل المحاولة مجددًا.');
-                await loadTemplates();
-            }
-        }));
+        installTemplateReorderInteractions(container);
         applyTemplateFilters();
     } catch (err) {
         console.error(err);
@@ -784,6 +978,7 @@ function applyTemplateFilters() {
     const query = (document.getElementById('template-search')?.value || '').trim().toLocaleLowerCase('ar');
     const frequency = document.getElementById('template-frequency-filter')?.value || 'all';
     const reorderBlocked = !!query || frequency !== 'all';
+    if (reorderBlocked && templateReorderInteraction) cancelTemplateReorder(templateReorderInteraction, 'أُلغي الترتيب بسبب تفعيل البحث أو التصفية.');
     const cards = [...document.querySelectorAll('#templates-container [data-template-card]')];
     let visible = 0;
     cards.forEach(card => {
@@ -791,9 +986,11 @@ function applyTemplateFilters() {
         card.hidden = !matches;
         if (matches) visible++;
     });
-    document.querySelectorAll('#templates-container .reorder-task-btn').forEach(button => {
-        button.disabled = reorderBlocked;
-        button.title = reorderBlocked ? 'امسح البحث والتصفية لتغيير الترتيب' : (button.dataset.direction === 'up' ? 'رفع' : 'خفض');
+    document.querySelectorAll('#templates-container .template-drag-handle').forEach(button => {
+        const scope = button.closest('[data-order-scope]');
+        const siblingCount = templateOrderCards(scope).length;
+        button.disabled = reorderBlocked || siblingCount < 2;
+        button.title = reorderBlocked ? 'امسح البحث والتصفية لتغيير الترتيب' : (siblingCount < 2 ? 'لا توجد مهمة أخرى في هذا النطاق' : 'اسحب لتحريك المهمة؛ للوحة المفاتيح استخدم Space أو Enter ثم الأسهم');
     });
     document.querySelectorAll('#templates-container details').forEach(group => {
         if (!group.querySelector('[data-template-card]')) return;

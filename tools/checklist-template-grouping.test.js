@@ -17,7 +17,7 @@ const functionEnd = page.indexOf('\n\nasync function loadTemplates()', functionS
 assert.ok(functionStart >= 0 && functionEnd > functionStart, 'active-template grouping helper must be present');
 const groupingFunction = page.slice(functionStart, functionEnd);
 const context = vm.createContext({});
-vm.runInContext(`${branchHelper[0]}\n${groupingFunction}\nthis.collapseActiveTemplateGroups = collapseActiveTemplateGroups;`, context);
+vm.runInContext(`${branchHelper[0]}\n${groupingFunction}\nthis.collapseActiveTemplateGroups = collapseActiveTemplateGroups; this.moveTemplateCard = moveTemplateCard; this.templateReorderSegment = templateReorderSegment;`, context);
 
 function host(value) {
   return JSON.parse(JSON.stringify(value));
@@ -75,12 +75,26 @@ test('group editing and archiving use atomic RPCs without deleting historical te
   assert.match(migration, /لا يمكن دمج قوالب تختلف إعداداتها/);
 });
 
-test('active ordering controls are scoped by category, shift, and recurrence and update every duplicate row', () => {
+test('active drag ordering is scoped by category, shift, and recurrence and remains permission-gated', () => {
   assert.match(page, /data-order-scope=/);
   assert.match(page, /canReorderTemplates && !archived && !isConfiguredRestroomTask/);
-  assert.match(page, /siblings\.some\(item => item\.hidden\)/);
-  assert.match(page, /!other\.querySelector\('\.reorder-task-btn'\)/);
+  assert.match(page, /class="template-drag-handle"/);
+  assert.doesNotMatch(page, /reorder-task-btn/);
+  assert.match(page, /touch-action:none/);
+  assert.match(page, /function templateReorderSegment\(scope, card\)/);
+  assert.match(page, /container\.addEventListener\('pointerdown'/);
+  assert.match(page, /container\.addEventListener\('focusout'/);
+  assert.match(page, /window\.addEventListener\('pointermove'/);
+  assert.match(page, /window\.addEventListener\('pointerup'/);
+  assert.match(page, /window\.addEventListener\('pointercancel'/);
+  assert.match(page, /window\.addEventListener\('lostpointercapture'/);
+  assert.match(page, /window\.addEventListener\('blur'/);
+  assert.match(page, /Window listeners below provide the fallback/);
+  assert.match(page, /event\.key === ' ' \|\| event\.key === 'Enter'/);
+  assert.match(page, /event\.key !== 'ArrowUp' && event\.key !== 'ArrowDown'/);
+  assert.match(page, /event\.key === 'Escape'/);
   assert.match(page, /const reorderBlocked = !!query \|\| frequency !== 'all'/);
+  assert.match(page, /button\.disabled = reorderBlocked \|\| siblingCount < 2/);
   assert.match(page, /updateTemplateSortOrder\(orderedGroups\)/);
   assert.match(page, /templateIds: group\.groupTemplateIds \|\| \[group\.id\]/);
   assert.match(api, /hasTemplateWritePermission/);
@@ -94,9 +108,57 @@ test('active ordering controls are scoped by category, shift, and recurrence and
   assert.match(reorderMigration, /GRANT EXECUTE ON FUNCTION public\.reorder_checklist_template_groups[\s\S]*?TO authenticated/);
   assert.doesNotMatch(reorderMigration, /CREATE POLICY|ALTER TABLE[\s\S]*?ROW LEVEL SECURITY/i);
   assert.match(page, /!archived && !isConfiguredRestroomTask/);
-  assert.doesNotMatch(page.slice(page.indexOf('function renderGroups'), page.indexOf('const routineTemplates')), /reorder-task-btn.*archived/);
   assert.match(page, /تعذّر تأكيد حفظ الترتيب\. أُعيد تحميل الحالة من الخادم/);
   assert.match(page, /catch \(error\)[\s\S]*?await loadTemplates\(\);/);
+});
+
+function mockOrderScope(ids, movable = ids.map(() => true)) {
+  const scope = {
+    children: [],
+    querySelectorAll(selector) {
+      assert.equal(selector, ':scope > [data-template-card]');
+      return this.children.slice();
+    },
+    insertBefore(node, reference) {
+      if (node === reference) return node;
+      const oldIndex = this.children.indexOf(node);
+      if (oldIndex >= 0) this.children.splice(oldIndex, 1);
+      const index = reference == null ? this.children.length : this.children.indexOf(reference);
+      this.children.splice(index < 0 ? this.children.length : index, 0, node);
+      node.parentElement = this;
+      return node;
+    },
+  };
+  const cards = ids.map((id, index) => {
+    const card = {
+      id,
+      parentElement: scope,
+      querySelector(selector) { return selector === '.template-drag-handle' && movable[index] ? {} : null; },
+      get nextSibling() {
+        const position = scope.children.indexOf(this);
+        return position >= 0 ? scope.children[position + 1] || null : null;
+      },
+    };
+    scope.children.push(card);
+    return card;
+  });
+  return { scope, cards };
+}
+
+test('drag movement changes order only within its parent and its contiguous reorderable segment', () => {
+  const { scope, cards } = mockOrderScope(['a', 'b', 'c', 'd']);
+  assert.equal(context.moveTemplateCard(cards[0], cards[2], 'after'), true);
+  assert.deepEqual(scope.children.map(card => card.id), ['b', 'c', 'a', 'd']);
+  assert.equal(context.moveTemplateCard(cards[3], cards[1], 'before'), true);
+  assert.deepEqual(scope.children.map(card => card.id), ['d', 'b', 'c', 'a']);
+  assert.equal(context.moveTemplateCard(cards[0], cards[0], 'before'), false);
+
+  const otherScope = mockOrderScope(['other']).cards[0];
+  assert.equal(context.moveTemplateCard(cards[0], otherScope, 'before'), false);
+
+  const split = mockOrderScope(['first', 'second', 'fixed', 'fourth', 'fifth'], [true, true, false, true, true]);
+  assert.deepEqual(Array.from(context.templateReorderSegment(split.scope, split.cards[1]), card => card.id), ['first', 'second']);
+  assert.deepEqual(Array.from(context.templateReorderSegment(split.scope, split.cards[3]), card => card.id), ['fourth', 'fifth']);
 });
 
 test('supervisor and employee interfaces use stored order while keeping weekly tasks separate', () => {
