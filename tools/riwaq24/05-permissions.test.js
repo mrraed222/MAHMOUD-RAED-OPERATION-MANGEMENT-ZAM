@@ -11,7 +11,7 @@ const sharedSource = fs.readFileSync(path.join(__dirname, '../../assets/supabase
 const migration = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261124153000_manager_branch_scope_type.sql'), 'utf8');
 const writeScopeMigration = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261124160000_manager_write_scope_guards.sql'), 'utf8');
 const readPermissionsMigration = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261123160000_manager_report_scopes_hardening.sql'), 'utf8');
-const profileSecurityMigration = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261208203000_profiles_passcode_privileges.sql'), 'utf8');
+const profileSecurityMigration = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261208185438_profiles_passcode_privileges.sql'), 'utf8');
 
 test('inline scripts parse independently', () => {
   assert.ok(scripts.length >= 3);

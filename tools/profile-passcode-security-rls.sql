@@ -62,17 +62,55 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$ SELECT p_profile_id = '00000000-0000-0000-0000-000000000004'::uuid
           AND p_branch_id = '10000000-0000-0000-0000-000000000001'::uuid $$;
 
+CREATE FUNCTION public.current_user_role()
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$ SELECT p.role FROM public.profiles AS p WHERE p.id = auth.uid() $$;
+CREATE FUNCTION public.current_user_branch_id()
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$ SELECT p.branch_id FROM public.profiles AS p WHERE p.id = auth.uid() $$;
+CREATE FUNCTION public.has_admin_permission(p_permission text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT CASE p_permission
+    WHEN 'staff' THEN coalesce(ap.can_manage_staff, false)
+    WHEN 'templates' THEN coalesce(ap.can_manage_templates, false)
+    WHEN 'branches' THEN coalesce(ap.can_manage_branches, false)
+    ELSE false
+  END
+  FROM public.admin_permissions AS ap
+  WHERE ap.profile_id = auth.uid()
+$$;
+
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 CREATE POLICY manager_summary_reader_profile_self ON public.profiles
   AS RESTRICTIVE FOR SELECT TO zam_daily_summary_reader USING (id = (SELECT auth.uid()));
 GRANT SELECT (id, role, status) ON public.profiles TO zam_daily_summary_reader;
--- Reproduce the legacy production policy and broad table/column grants that the migration must remove.
+-- Reproduce the legacy production policies and broad table/column grants that the migrations must remove.
 CREATE POLICY "allow all profiles" ON public.profiles FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Owner and Admin read all profiles" ON public.profiles
+  FOR SELECT TO authenticated USING (public.current_user_role() = ANY (ARRAY['Owner', 'Admin']::text[]));
+CREATE POLICY "Owner can manage all profiles" ON public.profiles
+  FOR ALL TO public USING (public.current_user_role() = 'Owner')
+  WITH CHECK (public.current_user_role() = 'Owner');
+CREATE POLICY "Permitted admin can manage staff" ON public.profiles
+  FOR ALL TO public USING (public.has_admin_permission('staff') AND role <> 'Owner')
+  WITH CHECK (public.has_admin_permission('staff') AND role <> 'Owner');
+CREATE POLICY "Supervisors read own branch profiles only" ON public.profiles
+  FOR SELECT TO authenticated USING (
+    public.current_user_role() = 'Supervisor'
+    AND branch_id = public.current_user_branch_id()
+  );
+CREATE POLICY "Users can read own profile" ON public.profiles
+  FOR SELECT TO public USING (id = (SELECT auth.uid()));
+CREATE POLICY "Users can update own profile" ON public.profiles
+  FOR UPDATE TO authenticated USING (id = (SELECT auth.uid()))
+  WITH CHECK (id = (SELECT auth.uid()));
 GRANT ALL PRIVILEGES ON TABLE public.profiles TO PUBLIC;
 GRANT ALL PRIVILEGES ON TABLE public.profiles TO anon, authenticated;
 GRANT SELECT, UPDATE (passcode) ON TABLE public.profiles TO anon, authenticated;
 
-\ir ../supabase/migrations/20261208203000_profiles_passcode_privileges.sql
+\ir ../supabase/migrations/20261208185438_profiles_passcode_privileges.sql
+\ir ../supabase/migrations/20261208185822_remove_legacy_profiles_policies.sql
 
 DO $acl_assertions$
 BEGIN
@@ -115,6 +153,20 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='profiles' AND policyname='allow all profiles') THEN
     RAISE EXCEPTION 'the broad allow-all profiles policy remains';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='public' AND tablename='profiles'
+      AND policyname IN (
+        'Owner and Admin read all profiles',
+        'Owner can manage all profiles',
+        'Permitted admin can manage staff',
+        'Supervisors read own branch profiles only',
+        'Users can read own profile',
+        'Users can update own profile'
+      )
+  ) THEN
+    RAISE EXCEPTION 'a legacy broad or duplicate profiles policy remains';
   END IF;
   IF (SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablename='profiles') <> 3 THEN
     RAISE EXCEPTION 'expected self policies plus the dedicated summary-reader restrictive policy';
@@ -178,8 +230,14 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub = '00000000-0000-0000-0000-000000000004';
 DO $manager_assertions$
-DECLARE v_count integer;
+DECLARE v_count integer; v_rows integer;
 BEGIN
+  SELECT count(*) INTO v_count FROM public.profiles;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'manager direct table access must expose only its own profile, got % rows', v_count; END IF;
+  UPDATE public.profiles SET email='manager-direct-cross-branch@example.invalid'
+  WHERE id='00000000-0000-0000-0000-000000000005';
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'manager direct table access updated an out-of-scope profile'; END IF;
   SELECT count(*) INTO v_count FROM public.get_staff_directory();
   IF v_count <> 3 THEN RAISE EXCEPTION 'manager directory should contain three non-pending branch A profiles, got %', v_count; END IF;
   SELECT count(*) INTO v_count FROM public.get_staff_for_templates();
@@ -223,6 +281,8 @@ SET LOCAL request.jwt.claim.sub = '00000000-0000-0000-0000-000000000006';
 DO $supervisor_assertions$
 DECLARE v_count integer;
 BEGIN
+  SELECT count(*) INTO v_count FROM public.profiles;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'supervisor direct table access must expose only its own profile, got % rows', v_count; END IF;
   SELECT count(*) INTO v_count FROM public.get_branch_staff_directory('10000000-0000-0000-0000-000000000001', NULL);
   IF v_count <> 3 THEN RAISE EXCEPTION 'supervisor should see only own branch directory'; END IF;
   BEGIN
@@ -265,8 +325,14 @@ $registration_identity_gate$;
 SELECT public.admin_update_profile_fields('00000000-0000-0000-0000-000000000003','Supervisor','10000000-0000-0000-0000-000000000002','Evening','active',true,NULL,true);
 SELECT public.admin_change_profile_passcode('00000000-0000-0000-0000-000000000003','8000');
 DO $owner_assertions$
-DECLARE v_count integer;
+DECLARE v_count integer; v_rows integer;
 BEGIN
+  SELECT count(*) INTO v_count FROM public.profiles;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'owner direct table access must expose only its own profile, got % rows', v_count; END IF;
+  UPDATE public.profiles SET email='owner-direct-cross-profile@example.invalid'
+  WHERE id='00000000-0000-0000-0000-000000000005';
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'owner direct table access updated another profile'; END IF;
   SELECT count(*) INTO v_count FROM public.owner_get_staff_profiles();
   IF v_count <> 7 THEN RAISE EXCEPTION 'owner profile RPC should include all synthetic profiles'; END IF;
   PERFORM public.owner_get_staff_stats();
@@ -286,8 +352,14 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub = '00000000-0000-0000-0000-000000000007';
 DO $admin_email_assertions$
-DECLARE v_count integer;
+DECLARE v_count integer; v_rows integer;
 BEGIN
+  SELECT count(*) INTO v_count FROM public.profiles;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'admin direct table access must expose only its own profile, got % rows', v_count; END IF;
+  UPDATE public.profiles SET email='admin-direct-cross-profile@example.invalid'
+  WHERE id='00000000-0000-0000-0000-000000000005';
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'admin direct table access updated another profile'; END IF;
   SELECT count(*) INTO v_count FROM public.get_task_notification_emails();
   IF v_count <> 2 THEN RAISE EXCEPTION 'active Admin should see only the two synthetic Owner/Admin recipients'; END IF;
   RAISE NOTICE 'PASS only active Owner and Admin can obtain task notification recipients';
