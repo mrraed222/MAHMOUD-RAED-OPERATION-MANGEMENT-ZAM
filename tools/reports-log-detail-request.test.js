@@ -24,10 +24,12 @@ function createHarness() {
   const title = { textContent: '' };
   const context = { textContent: '' };
   const closeButton = { focus() {} };
+  const printButton = { disabled: true };
   const dialog = { focus() {} };
   const elements = {
     'detail-modal': modal, 'detail-body': body, 'detail-title': title,
     'detail-context': context, 'close-detail': closeButton,
+    'print-detail': printButton,
   };
   const sandbox = {
     reportsData: [{ id: 'A', report_date: '2026-11-01' }, { id: 'B', report_date: '2026-11-02' }],
@@ -48,7 +50,17 @@ function createHarness() {
       ZamSupabasePagination: { fetchAllRows(_client, table) {
         return new Promise((resolve, reject) => pending.push({ table, resolve, reject }));
       } },
-      ZamReportDetailRenderer: { render(report) { return `rendered:${report.id}`; } },
+      ZamReportDetailRenderer: {
+        render(report) { return `rendered:${report.id}`; },
+        filterWasteForReport(_report, rows) { return rows; },
+      },
+    },
+    loadWasteAssociationRows() {
+      return new Promise((resolve, reject) => pending.push({
+        table: 'waste_logs',
+        resolve: data => resolve({ data, error: null }),
+        reject,
+      }));
     },
     zamClient: {},
     console: { error() {} },
@@ -62,6 +74,10 @@ function createHarness() {
     rejectAll(batch) { for (const item of batch) item.reject(new Error('stale query failed')); },
   };
 }
+
+test('report log references the current detail-renderer cache version', () => {
+  assert.match(html, /<script src="\.\.\/assets\/report-detail-renderer\.js\?v=20261208214500"><\/script>/);
+});
 
 test('later report wins when child queries resolve out of order', async () => {
   const h = createHarness();

@@ -38,7 +38,7 @@ test('auth, owner redirect, branch lifecycle, duplicate guard, payload and saved
 });
 
 test('daily report save requires the matching authenticated UID and enforces the supervisor assignment', () => {
-  assert.match(source, /supabase-config\.js\?v=20261125184500/);
+  assert.match(source, /supabase-config\.js\?v=20261208204000/);
   assert.match(apiSource, /await zamClient\.auth\.getUser\(\)/);
   assert.match(apiSource, /String\(authenticatedUser\.id\) !== String\(me\.id\)/);
   assert.match(apiSource, /submitted_by: authenticatedUser\.id/);

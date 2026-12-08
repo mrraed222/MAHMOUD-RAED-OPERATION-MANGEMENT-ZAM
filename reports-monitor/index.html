@@ -22,7 +22,7 @@ try {
 } catch (_e) {}
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../assets/supabase-config.js?v=20261124203300"></script>
+<script src="../assets/supabase-config.js?v=20261208204000"></script>
 <script src="../assets/branch-lifecycle.js?v=20261117194500"></script>
 <script>
   const currentUser = ZamSession.requireAuth('../index.html');
@@ -47,7 +47,7 @@ try {
 <main class="rm-main"><div class="rm-wrap">
 <header class="rm-heading"><div><h1 class="rm-title">المتابعة اليومية والشهرية للتقارير</h1><p class="rm-sub">تابع التقارير المتوقع استلامها والتقارير المسجلة فعليًا حسب الفروع والورديات.</p></div>
 <div class="rm-controls"><label class="rm-control" for="check-date">اليوم <input type="date" id="check-date"></label><div class="rm-actions"><button class="rm-btn primary" id="refresh-monitor" type="button">تحديث البيانات</button></div></div></header>
-<div class="rm-month-controls"><label class="rm-control" for="month-date">الشهر المراد متابعته <input type="month" id="month-date"></label><p class="rm-month-caption">المتوقع = فرع تشغيلي × ورديتين × أيام الشهر؛ لا تُحتسب الفروع قبل افتتاحها.</p></div>
+<div class="rm-month-controls"><label class="rm-control" for="month-date">الشهر المراد متابعته <input type="month" id="month-date"></label><p class="rm-month-caption">عدد الفروع المسجلة مرجع للنطاق فقط. إجمالي المتوقع يُحسب لكل يوم على حدة: الفروع التشغيلية المؤهلة × ورديتين؛ لذلك قد يختلف عدد الفروع في المتابعة اليومية عن العدد المرجعي، ولا تُحتسب الفروع المخططة.</p></div>
 <div class="rm-note" role="note">«لم يُسجّل» تعني عدم وجود تقرير محفوظ فقط، ولا تعني التأخر. جميع التواريخ حسب توقيت الرياض.</div>
 <section class="rm-section" aria-labelledby="month-summary-title"><div class="rm-section-head"><div><h2 id="month-summary-title">العداد الشهري</h2><p id="month-summary-context">جارٍ تجهيز الفترة المحددة</p></div></div><div class="rm-month-grid">
 <article class="rm-month-card"><span>التقارير المتوقعة</span><strong id="m-expected">—</strong></article><article class="rm-month-card ok"><span>الإرسال الفعلي</span><strong id="m-actual">—</strong></article><article class="rm-month-card missing"><span>التقارير غير المستلمة</span><strong id="m-missing">—</strong></article><article class="rm-month-card rate"><span>نسبة الالتزام</span><strong id="m-rate">—</strong></article></div></section>
@@ -90,7 +90,15 @@ function resetMonthly(){['m-expected','m-actual','m-missing','m-rate'].forEach(i
 function showLoading(){document.getElementById('monitor-feedback').textContent='جارٍ تحميل بيانات الفروع والتقارير…';document.getElementById('results-count').textContent='';tbody.innerHTML='<tr><td colspan="3" class="rm-loading">جارٍ التحميل…</td></tr>';document.getElementById('monitor-mobile').innerHTML='';resetCounts();sortSelect.disabled=true;}
 function showMonitorMessage(message,isError=false){branchRows=[];monthBranches=[];monthReports=[];resetCounts();resetMonthly();document.getElementById('results-count').textContent='';document.getElementById('monitor-feedback').textContent=message;const stateClass=isError?'rm-error':'rm-empty';tbody.innerHTML=`<tr><td colspan="3" class="${stateClass}">${escapeHtml(message)}</td></tr>`;document.getElementById('monitor-mobile').innerHTML=`<div class="rm-card ${stateClass}">${escapeHtml(message)}</div>`;sortSelect.disabled=true;}
 function monthRange(month){const [year,monthNumber]=String(month).split('-').map(Number);const lastDay=new Date(Date.UTC(year,monthNumber,0)).getUTCDate();return {from:`${month}-${'01'}`,to:`${month}-${String(lastDay).padStart(2,'0')}`};}
-function renderMonthly(branches,reports,month){const range=monthRange(month);let expected=0;for(let cursor=new Date(`${range.from}T12:00:00+03:00`);cursor<=new Date(`${range.to}T12:00:00+03:00`);cursor.setUTCDate(cursor.getUTCDate()+1)){const day=cursor.toISOString().slice(0,10);expected+=(branches||[]).filter(branch=>ZamBranchLifecycle.isOperational(branch,day)).length*2;}const actual=new Set((reports||[]).map(row=>`${row.branch_id}|${row.report_date}|${row.shift_type}`)).size;const missing=Math.max(0,expected-actual);const rate=expected?Math.round(actual/expected*100):0;document.getElementById('m-expected').textContent=expected.toLocaleString('ar-SA');document.getElementById('m-actual').textContent=actual.toLocaleString('ar-SA');document.getElementById('m-missing').textContent=missing.toLocaleString('ar-SA');document.getElementById('m-rate').textContent=`${rate.toLocaleString('ar-SA')}%`;document.getElementById('month-summary-context').textContent=`${month} · ${branches.length.toLocaleString('ar-SA')} فروع ضمن النطاق`;
+function renderMonthly(branches,reports,month){
+ const range=monthRange(month),expectedKeys=new Set();
+ for(let cursor=new Date(`${range.from}T12:00:00+03:00`);cursor<=new Date(`${range.to}T12:00:00+03:00`);cursor.setUTCDate(cursor.getUTCDate()+1)){
+  const day=cursor.toISOString().slice(0,10);
+  (branches||[]).forEach(branch=>{if(!branch?.id||!ZamBranchLifecycle.isOperational(branch,day))return;expectedKeys.add(`${branch.id}|${day}|Morning`);expectedKeys.add(`${branch.id}|${day}|Evening`);});
+ }
+ const actualKeys=new Set((reports||[]).filter(report=>report?.branch_id&&['Morning','Evening'].includes(report.shift_type)).map(report=>`${report.branch_id}|${report.report_date}|${report.shift_type}`).filter(key=>expectedKeys.has(key)));
+ const expected=expectedKeys.size,actual=actualKeys.size,missing=Math.max(0,expected-actual),rate=expected?Math.round(actual/expected*100):0;
+ document.getElementById('m-expected').textContent=expected.toLocaleString('ar-SA');document.getElementById('m-actual').textContent=actual.toLocaleString('ar-SA');document.getElementById('m-missing').textContent=missing.toLocaleString('ar-SA');document.getElementById('m-rate').textContent=`${rate.toLocaleString('ar-SA')}%`;document.getElementById('month-summary-context').textContent=`${month} · ${(branches||[]).length.toLocaleString('ar-SA')} فروع مسجلة ضمن النطاق المرجعي؛ المتوقع محسوب يوميًا حسب حالة التشغيل`;
 }
 function monitorAuthorizationHint(role){if(role==='Manager')return 'تحقق من نشاط الحساب، وتفعيل صلاحية «الاطلاع على ملخص التقارير اليومية»، وإدراج الفرع ضمن النطاق المصرح به؛ لم يُوسّع النطاق تلقائيًا.';if(role==='Admin')return 'تحقق من نشاط الحساب وصلاحية «الاطلاع على كل التقارير»؛ لم تُمنح صلاحية تلقائيًا.';if(role==='Owner')return 'تحقق من نشاط الحساب وجلسة المالك؛ لم تُمنح صلاحية تلقائيًا.';return 'هذا الدور غير مخول بقراءة ملخص التقارير؛ لم تُمنح صلاحية تلقائيًا.';}
 function renderMonitor(){if(sortSelect.disabled)return;const sort=sortSelect.value;const rows=[...branchRows].sort((a,b)=>String(a.branch.name).localeCompare(String(b.branch.name),'ar')*(sort==='desc'?-1:1));const done={Morning:0,Evening:0};rows.forEach(x=>{if(x.morning)done.Morning++;if(x.evening)done.Evening++;});
@@ -155,4 +163,3 @@ async function initializeMonitor(){
 initializeMonitor();
 </script>
 </body></html>
-

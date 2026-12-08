@@ -35,15 +35,31 @@ test('shift issue filters use the parent report branch and report date', async (
   assert.ok(!calls.some(call => ['eq', 'gte', 'lte'].includes(call[0]) && call[1] === 'branch_id'));
 });
 
-test('unconfigured Manager scope throws and sends no read or write requests', async () => {
-  let requests = 0;
+test('empty Manager scope does not look up branch membership and writes use the server RPC', async () => {
+  const reads = [];
+  const rpcCalls = [];
+  const query = {
+    select(columns) { this.columns = columns; return this; },
+    in() { return this; },
+    limit() { return this; },
+    abortSignal() { return this; },
+    then(resolve, reject) { return Promise.resolve({ data: [], error: null }).then(resolve, reject); },
+  };
   const api = vm.runInNewContext(`({${method('getManagerReportScopes')},${method('saveManagerReportScope')}})`, {
-    zamClient: { from() { requests++; }, rpc() { requests++; } },
+    zamClient: {
+      from(table) { reads.push(table); return query; },
+      rpc(name, args) { rpcCalls.push({ name, args }); return Promise.resolve({ error: null }); },
+    },
   });
-  for (const run of [() => api.getManagerReportScopes(), () => api.saveManagerReportScope('p', 'all')]) {
-    await assert.rejects(run(), error => error.code === 'MANAGER_SCOPE_UNCONFIGURED' && /غير مهيأة/.test(error.message));
-  }
-  assert.equal(requests, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(await api.getManagerReportScopes())), {});
+  assert.deepEqual(reads, ['manager_report_scopes']);
+  await api.saveManagerReportScope('p', 'branches', 'all');
+  assert.deepEqual(rpcCalls.map(call => call.name), ['save_manager_report_scope']);
+  assert.deepEqual(JSON.parse(JSON.stringify(rpcCalls[0].args)), {
+    p_profile_id: 'p', p_manager_type: 'branches', p_scope_mode: 'all', p_branch_ids: [],
+    p_can_view_daily_checklist_summary: false, p_can_view_checklist_logs: false,
+    p_can_view_visit_reports: false, p_can_view_analytics: false,
+  });
 });
 
 test('analytics prevents Manager requests without configured scope and waits for authorization', () => {

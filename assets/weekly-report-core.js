@@ -1091,12 +1091,15 @@
       byDay[x.date] = (byDay[x.date] || 0) + x.sales;
     });
     var dayRows = Object.keys(byDay).sort().map(function (d) { return { d: d, v: byDay[d] }; });
-    var bestDay = dayRows.slice().sort(function (a, b) { return b.v - a.v; })[0];
-    var worstDay = dayRows.slice().sort(function (a, b) { return a.v - b.v; })[0];
+    var dayExtremes = METRICS.compareExtremes(dayRows, 'v', 2);
+    var bestDay = dayExtremes.sufficient && dayExtremes.best.length === 1 ? dayExtremes.best[0] : null;
+    var worstDay = dayExtremes.sufficient && dayExtremes.worst.length === 1 ? dayExtremes.worst[0] : null;
     var avgDay = dayRows.length ? totalSales / dayRows.length : 0;
 
-    var best = list[0];
-    var worst = list.filter(function (b) { return b.shifts > 0; }).sort(function (a, b) { return a.sales - b.sales; })[0];
+    var eligibleBranches = list.filter(function (b) { return b.shifts >= 2; });
+    var branchExtremes = METRICS.compareExtremes(eligibleBranches, 'salesPerShift', 2);
+    var best = branchExtremes.sufficient && branchExtremes.best.length === 1 ? branchExtremes.best[0] : null;
+    var worst = branchExtremes.sufficient && branchExtremes.worst.length === 1 ? branchExtremes.worst[0] : null;
     var drill = state.drill ? cur.filter(function (b) { return b.id === state.drill; })[0] : null;
 
     /* ── جدول أداء الفروع ── */
@@ -1131,14 +1134,24 @@
 
     /* ── أقوى/أضعف يوم ── */
     function dayCard(label, icon, date, value, cls) {
+      var displayValue = typeof value === 'number'
+        ? nf(Math.round(value || 0)) + ' <small>ر.س</small>'
+        : esc(value || '—');
       return '<div class="day-card ' + cls + '"><div class="day-head"><span class="material-symbols-outlined">' + icon + '</span>' + label + '</div>' +
         '<div class="day-date">' + (date ? esc(dayName(date)) + ' ' + esc(dlabel(date)) : '—') + '</div>' +
-        '<div class="day-value">' + nf(Math.round(value || 0)) + ' <small>ر.س</small></div></div>';
+        '<div class="day-value">' + displayValue + '</div></div>';
     }
+    function dayDescription(rows) {
+      return rows.map(function (item) { return dayName(item.d) + ' ' + dlabel(item.d); }).join('، ');
+    }
+    var bestDayLabel = !dayExtremes.sufficient ? 'لا تكفي الأيام للمقارنة' :
+      (dayExtremes.best.length > 1 ? 'تعادل: ' + dayDescription(dayExtremes.best) : 'أقوى يوم');
+    var worstDayLabel = !dayExtremes.sufficient ? 'لا تكفي الأيام للمقارنة' :
+      (dayExtremes.worst.length > 1 ? 'تعادل: ' + dayDescription(dayExtremes.worst) : 'أضعف يوم');
     var daysStrip = '<div class="days-grid">' +
-      dayCard('أقوى يوم', 'trending_up', bestDay ? bestDay.d : '', bestDay ? bestDay.v : 0, 'is-good') +
+      dayCard(bestDayLabel, 'trending_up', bestDay ? bestDay.d : '', bestDay ? bestDay.v : (dayExtremes.sufficient ? nf(dayExtremes.best[0].v) + ' ر.س' : '—'), 'is-good') +
       dayCard('متوسط اليوم المسجل', 'straighten', '', avgDay, 'is-neutral') +
-      dayCard('أضعف يوم', 'trending_down', worstDay ? worstDay.d : '', worstDay ? worstDay.v : 0, 'is-bad') +
+      dayCard(worstDayLabel, 'trending_down', worstDay ? worstDay.d : '', worstDay ? worstDay.v : (dayExtremes.sufficient ? nf(dayExtremes.worst[0].v) + ' ر.س' : '—'), 'is-bad') +
       '</div>';
 
     /* ── تفصيل الفرع ── */
@@ -1165,13 +1178,13 @@
       ? 'إجمالي مبيعات ' + nf(best.sales) + ' ر.س على ' + nf(best.orders) + ' فاتورة، بمتوسط ' + nf1(best.avg) +
         ' ر.س للفاتورة و' + nf1(best.salesPerShift) + ' ر.س لكل شفت — أعلى مساهمة في الفترة (' +
         nf1(totalSales ? best.sales / totalSales * 100 : 0) + '% من المبيعات).'
-      : 'لا توجد بيانات كافية.';
+      : (!branchExtremes.sufficient ? 'لا تكفي البيانات للمقارنة؛ يلزم فرعان على الأقل ولكل فرع سجلّا شفت على الأقل.' : 'تعادل بين الفروع؛ لا يمكن تحديد أقوى فرع منفرد.');
     var worstReason = worst
       ? 'مبيعات ' + nf(worst.sales) + ' ر.س على ' + nf(worst.orders) + ' فاتورة (' + worst.shifts +
         ' شفت مسجلة فقط) — بمعدل ' + nf1(worst.salesPerShift) + ' ر.س لكل شفت' +
         (best && best.salesPerShift ? ' مقابل ' + nf1(best.salesPerShift) + ' ر.س في أفضل فرع (' + esc(best.name) + ')' : '') +
         ' — راجع تغطية الورديات قبل الحكم على الأداء.'
-      : 'لا توجد بيانات كافية.';
+      : (!branchExtremes.sufficient ? 'لا تكفي البيانات للمقارنة؛ يلزم فرعان على الأقل ولكل فرع سجلّا شفت على الأقل.' : 'تعادل بين الفروع؛ لا يمكن تحديد أضعف فرع منفرد.');
 
     return '<div class="card overflow-hidden fadein"><div class="bg-primary text-on-primary px-md py-sm font-title-md">1. أداء الفروع والمبيعات</div>' +
       '<div class="p-md space-y-md">' +
@@ -1200,11 +1213,11 @@
 
       '<div class="grid md:grid-cols-2 gap-md">' +
       '<div class="border-2 border-tertiary-container rounded-lg p-md bg-tertiary-container/5"><div class="font-title-md text-tertiary-container flex items-center gap-xs"><span class="material-symbols-outlined">trending_up</span> أفضل فرع أداءً</div>' +
-      '<div class="font-title-md text-primary mt-xs">' + (best ? esc(best.name) : '—') + '</div>' +
+      '<div class="font-title-md text-primary mt-xs">' + (best ? esc(best.name) : (!branchExtremes.sufficient ? 'بيانات غير كافية' : 'تعادل بين الفروع')) + '</div>' +
       (best ? '<div class="best-metrics"><span>' + nf(best.sales) + ' ر.س</span><span>' + nf(best.orders) + ' فاتورة</span><span>' + nf1(best.salesPerShift) + ' ر.س/شفت</span></div>' : '') +
       '<div class="mt-sm"><label class="font-label-bold text-on-surface-variant">سبب التميز</label><div class="text-body-sm mt-1" data-edit="bestReason">' + bestReason + '</div></div></div>' +
       '<div class="border-2 border-error-container rounded-lg p-md bg-error-container/20"><div class="font-title-md text-error flex items-center gap-xs"><span class="material-symbols-outlined">trending_down</span> أقل فرع أداءً + خطة التحسين</div>' +
-      '<div class="font-title-md text-primary mt-xs">' + (worst ? esc(worst.name) : '—') + '</div>' +
+      '<div class="font-title-md text-primary mt-xs">' + (worst ? esc(worst.name) : (!branchExtremes.sufficient ? 'بيانات غير كافية' : 'تعادل بين الفروع')) + '</div>' +
       (worst ? '<div class="best-metrics"><span>' + nf(worst.sales) + ' ر.س</span><span>' + nf(worst.orders) + ' فاتورة</span><span>' + nf1(worst.salesPerShift) + ' ر.س/شفت</span></div>' : '') +
       '<div class="mt-sm"><label class="font-label-bold text-on-surface-variant">سبب القصور</label><div class="text-body-sm mt-1" data-edit="worstReason">' + worstReason + '</div></div>' +
       '<div class="grid grid-cols-3 gap-sm mt-sm">' +

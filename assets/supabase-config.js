@@ -36,12 +36,24 @@ const ZamSession = {
     KEY: 'zam_session_profile',
 
     save(profile) {
-        sessionStorage.setItem(this.KEY, JSON.stringify(profile));
+        if (!profile || typeof profile !== 'object') {
+            sessionStorage.removeItem(this.KEY);
+            return;
+        }
+        const safeProfile = { ...profile };
+        delete safeProfile.passcode;
+        sessionStorage.setItem(this.KEY, JSON.stringify(safeProfile));
     },
 
     get() {
         const raw = sessionStorage.getItem(this.KEY);
-        return raw ? JSON.parse(raw) : null;
+        if (!raw) return null;
+        const profile = JSON.parse(raw);
+        if (profile && typeof profile === 'object' && Object.prototype.hasOwnProperty.call(profile, 'passcode')) {
+            delete profile.passcode;
+            sessionStorage.setItem(this.KEY, JSON.stringify(profile));
+        }
+        return profile;
     },
 
     clear() {
@@ -847,11 +859,6 @@ const ZamAPI = {
         });
         if (otpError) throw otpError;
 
-        // تسجيل وقت آخر دخول حقيقي (إن فشل — مثلاً لغياب العمود — لا نوقف الدخول)
-        try {
-            await zamClient.from('profiles').update({ last_login_at: new Date().toISOString() }).eq('id', data.profile.id);
-        } catch (_) {}
-
         return data.profile;
     },
 
@@ -873,6 +880,43 @@ const ZamAPI = {
         return data.profile;
     },
 
+    async updateManagedProfileFields({ profileId, role, branchId, shiftType, status, receivesBranchReports, registrationIdentityVerified = false }) {
+        const { error } = await zamClient.rpc('admin_update_profile_fields', {
+            p_profile_id: profileId,
+            p_role: role,
+            p_branch_id: branchId,
+            p_shift_type: shiftType,
+            p_status: status,
+            p_receives_branch_reports: receivesBranchReports,
+            p_confirm_registration_identity: registrationIdentityVerified
+        });
+        if (error) throw error;
+    },
+
+    async changeManagedProfilePasscode(profileId, passcode) {
+        const { error } = await zamClient.rpc('admin_change_profile_passcode', {
+            p_profile_id: profileId,
+            p_passcode: passcode
+        });
+        if (error) throw error;
+    },
+
+    async updateManagedStaffContact({ profileId, fullName, email, whatsappNumber, avatarUrl = null }) {
+        const { error } = await zamClient.rpc('update_staff_contact', {
+            p_profile_id: profileId,
+            p_full_name: fullName,
+            p_email: email,
+            p_whatsapp_number: whatsappNumber,
+            p_avatar_url: avatarUrl
+        });
+        if (error) throw error;
+    },
+
+    async changeOwnPasscode(passcode) {
+        const { error } = await zamClient.rpc('change_own_passcode', { p_passcode: passcode });
+        if (error) throw error;
+    },
+
     async getBranches({ signal } = {}) {
         let query = zamClient.from('branches').select('*').order('name');
         if (signal) query = query.abortSignal(signal);
@@ -882,19 +926,15 @@ const ZamAPI = {
     },
 
     async getStaff(branchId = null, { signal } = {}) {
-        let query = zamClient.from('profiles').select('*, branches(name)');
-        if (branchId) query = query.eq('branch_id', branchId);
-        query = query.order('full_name');
+        let query = zamClient.rpc('get_staff_for_templates');
         if (signal) query = query.abortSignal(signal);
         const { data, error } = await query;
         if (error) throw error;
-        return data;
+        return branchId ? (data || []).filter(profile => profile.branch_id === branchId) : (data || []);
     },
 
     async getStaffForManagement({ signal } = {}) {
-        let query = zamClient.from('profiles')
-            .select('id, full_name, email, employee_number, status, role, branch_id, shift_type, passcode, avatar_url, whatsapp_number, receives_branch_reports, branches(name)')
-            .order('full_name');
+        let query = zamClient.rpc('owner_get_staff_profiles');
         if (signal) query = query.abortSignal(signal);
         const { data, error } = await query;
         if (error) throw error;
@@ -902,13 +942,28 @@ const ZamAPI = {
     },
 
     async getStaffDirectory({ signal } = {}) {
-        let query = zamClient.from('profiles')
-            .select('id, full_name, email, employee_number, status, role, branch_id, shift_type, avatar_url, whatsapp_number, branches(name)')
-            .order('full_name');
+        let query = zamClient.rpc('get_staff_directory');
         if (signal) query = query.abortSignal(signal);
         const { data, error } = await query;
         if (error) throw error;
         return data || [];
+    },
+
+    async getBranchStaffDirectory(branchId, profileIds = null, { signal } = {}) {
+        let query = zamClient.rpc('get_branch_staff_directory', {
+            p_branch_id: branchId,
+            p_profile_ids: profileIds
+        });
+        if (signal) query = query.abortSignal(signal);
+        const { data, error } = await query;
+        if (error) throw error;
+        return data || [];
+    },
+
+    async getTaskNotificationEmails() {
+        const { data, error } = await zamClient.rpc('get_task_notification_emails');
+        if (error) throw error;
+        return (data || []).map(row => row.email).filter(Boolean);
     },
 
     // ============================================
@@ -1609,25 +1664,20 @@ const ZamAPI = {
     },
 
     async getStaffStats({ includePermissionStats = false } = {}) {
-        // آخر تسجيل دخول حقيقي من عمود last_login_at (وليس created_at).
-        // Return row data, not the Supabase { data, error } wrapper.
-        const [loginResult, permissionResult, resetResult] = await Promise.all([
-            zamClient.from('profiles').select('full_name, last_login_at')
-                .not('last_login_at', 'is', null)
-                .order('last_login_at', { ascending: false }).limit(1).maybeSingle()
-                .catch(() => null),
+        if (ZamSession.get()?.role !== 'Owner') {
+            return { lastLogin: null, lastPermUpdate: null, pendingResetCount: null, resetTrackingAvailable: false };
+        }
+        const [statsResult, permissionResult] = await Promise.all([
+            zamClient.rpc('owner_get_staff_stats'),
             includePermissionStats ? zamClient.from('admin_permissions').select('profile_id, updated_at')
-                .order('updated_at', { ascending: false }).limit(1).maybeSingle()
-                .catch(() => null) : Promise.resolve(null),
-            // قد لا يكون العمود مضافاً بعد في قاعدة البيانات.
-            zamClient.from('profiles').select('id', { count: 'exact', head: true })
-                .eq('passcode_reset_requested', true).catch(() => null)
+                .order('updated_at', { ascending: false }).limit(1).maybeSingle() : Promise.resolve(null)
         ]);
+        if (statsResult.error) throw statsResult.error;
         return {
-            lastLogin: loginResult?.error ? null : loginResult?.data || null,
+            lastLogin: statsResult.data?.lastLogin || null,
             lastPermUpdate: !includePermissionStats || permissionResult?.error ? null : permissionResult?.data || null,
-            pendingResetCount: resetResult?.error ? null : resetResult?.count,
-            resetTrackingAvailable: !!resetResult && !resetResult.error
+            pendingResetCount: statsResult.data?.pendingResetCount ?? null,
+            resetTrackingAvailable: statsResult.data?.resetTrackingAvailable === true
         };
     },
 
@@ -1635,10 +1685,9 @@ const ZamAPI = {
     // تصدير بيانات الطاقم إلى CSV
     // ============================================
     async exportStaffToCSV() {
-        const { data: staff, error } = await zamClient.from('profiles')
-            .select('full_name, email, employee_number, role, shift_type, status, whatsapp_number, branches(name)')
-            .order('full_name');
-        if (error) throw error;
+        const staff = ZamSession.get()?.role === 'Owner'
+            ? await ZamAPI.getStaffForManagement()
+            : await ZamAPI.getStaffDirectory();
         const headers = ['الاسم', 'البريد', 'الرقم الوظيفي', 'الدور', 'الفرع', 'الوردية', 'الحالة', 'الواتساب'];
         const rows = (staff || []).map(emp => [
             emp.full_name || '',

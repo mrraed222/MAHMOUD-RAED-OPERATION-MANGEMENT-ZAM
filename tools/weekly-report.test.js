@@ -119,6 +119,47 @@ function testTopIncompleteCap() {
   assert.equal(metrics.topIncomplete([{ title: 'مكتمل', pending: 0 }], 5).length, 0);
 }
 
+function testWeeklyReportExtremesComparisons() {
+  const tooFew = metrics.compareExtremes([{ id: 'a', shifts: 1, salesPerShift: 100 }], 'salesPerShift', 2);
+  assert.equal(tooFew.sufficient, false, 'a single branch/day cannot be classified against itself');
+  const oneEligible = metrics.compareExtremes([{ id: 'a', shifts: 2, salesPerShift: 100 }], 'salesPerShift', 2);
+  assert.equal(oneEligible.sufficient, false, 'one eligible branch is insufficient for comparison');
+
+  const tied = metrics.compareExtremes([{ id: 'a', salesPerShift: 100 }, { id: 'b', salesPerShift: 100 }], 'salesPerShift', 2);
+  assert.equal(tied.tied, true, 'a complete tie must be called out');
+  assert.deepEqual(tied.best.map(x => x.id), ['a', 'b']);
+  assert.deepEqual(tied.worst.map(x => x.id), ['a', 'b']);
+
+  const partialTie = metrics.compareExtremes([
+    { id: 'a', salesPerShift: 120 }, { id: 'b', salesPerShift: 120 }, { id: 'c', salesPerShift: 80 }
+  ], 'salesPerShift', 2);
+  assert.equal(partialTie.tied, true, 'a tie at one extreme must be disclosed');
+  assert.deepEqual(partialTie.best.map(x => x.id), ['a', 'b']);
+  assert.deepEqual(partialTie.worst.map(x => x.id), ['c']);
+
+  const unevenShiftTotals = metrics.compareExtremes([
+    { id: 'two-shifts', sales: 200, shifts: 2, salesPerShift: 200 / 2 },
+    { id: 'four-shifts', sales: 360, shifts: 4, salesPerShift: 360 / 4 }
+  ], 'salesPerShift', 2);
+  assert.equal(unevenShiftTotals.best[0].id, 'two-shifts', 'compare normalized sales per shift, not raw totals');
+
+  const core = fs.readFileSync(path.join(__dirname, '..', 'assets', 'weekly-report-core.js'), 'utf8');
+  assert.match(core, /list\.filter\(function \(b\) \{ return b\.shifts >= 2; \}\)/);
+  assert.match(core, /compareExtremes\(eligibleBranches, 'salesPerShift', 2\)/);
+  assert.match(core, /compareExtremes\(dayRows, 'v', 2\)/);
+  assert.match(core, /لا تكفي البيانات للمقارنة؛ يلزم فرعان على الأقل ولكل فرع سجلّا شفت على الأقل/);
+  assert.match(core, /تعادل: /, 'day ties must be explicitly labelled');
+  const dayCardStart = core.indexOf('function dayCard(');
+  const dayCardEnd = core.indexOf('\n    function dayDescription', dayCardStart);
+  assert.ok(dayCardStart >= 0 && dayCardEnd > dayCardStart, 'day card formatter should be present');
+  const dayCard = core.slice(dayCardStart, dayCardEnd);
+  const context = { nf: value => `formatted:${value}`, esc: value => String(value) };
+  vm.runInNewContext(`${dayCard}\nthis.result = dayCard('متوسط اليوم المسجل', 'straighten', '', 1234.6, 'is-neutral');`, context);
+  assert.match(context.result, /formatted:1235 <small>ر\.س<\/small>/, 'daily average must be rounded, localized and labelled in SAR');
+  vm.runInNewContext(`${dayCard}\nthis.result = dayCard('متوسط اليوم المسجل', 'straighten', '', '—', 'is-neutral');`, context);
+  assert.match(context.result, /<div class="day-value">—<\/div>/, 'unavailable averages must remain a plain unavailable value');
+}
+
 function testAppsScriptMappingsWithoutNetwork() {
   const source = fs.readFileSync(path.join(__dirname, '..', 'apps-script-supabase-sync.js'), 'utf8');
   const context = { console, Logger: { log() {} }, Utilities: { formatDate() { return '2026-11-16'; } }, Session: { getScriptTimeZone() { return 'Asia/Riyadh'; } } };
@@ -178,8 +219,8 @@ function testReportWiringAndPrintSafety() {
   const metricsIndex = html.indexOf('weekly-report-metrics.js');
   const coreIndex = html.indexOf('weekly-report-core.js');
   assert.ok(metricsIndex >= 0 && coreIndex > metricsIndex, 'metrics script must load before core');
-  assert.match(html, /weekly-report-metrics\.js\?v=20261117194500/, 'weekly report must load the multi-day recurrence and branch-scope helper');
-  assert.match(html, /weekly-report-core\.js\?v=20261125161700/, 'weekly report must load the header and signature update');
+  assert.match(html, /weekly-report-metrics\.js\?v=20261208204000/, 'weekly report must load the current multi-day recurrence and branch-scope helper');
+  assert.match(html, /weekly-report-core\.js\?v=20261208204000/, 'weekly report must load the current weekly comparison and currency formatting');
   assert.match(html, /#overviewCharts \{ display:grid !important/);
   assert.match(html, /#overviewBranchCharts \{ display:grid !important/);
   assert.match(html, /\.print-brand \{[^}]*background:linear-gradient\(125deg,#24170c,#76583d\)[^}]*print-color-adjust:exact/s);
@@ -474,6 +515,7 @@ testCalendarSessionsWithoutReportsAndFilters();
 testComplianceByActualShiftSessions();
 testWeeklyComplianceHonorsMultiBranchScopes();
 testTopIncompleteCap();
+testWeeklyReportExtremesComparisons();
 testAppsScriptMappingsWithoutNetwork();
 testReportWiringAndPrintSafety();
 testWasteAndPlanDisplayChangesPreserveStoredData();

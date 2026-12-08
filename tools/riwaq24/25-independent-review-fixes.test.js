@@ -112,7 +112,8 @@ test('branch dashboard preserves cached rows and reports the latest refresh fail
   assert.ok(catchBlock, 'dashboard needs a refresh failure handler');
   assert.match(catchBlock, /if \(generation !== dashboardLoadGeneration\) return;/);
   assert.doesNotMatch(catchBlock, /dashboardRows\s*=\s*\[\]/);
-  assert.match(catchBlock, /stateEl\.textContent = 'تعذّر تحميل بيانات اللوحة\. تحقق من الاتصال ثم أعد المحاولة\.'/);
+  assert.match(catchBlock, /const message = sessionError\s*\? 'تعذّر التحقق من جلسة Supabase لهذا الحساب[\s\S]*?\n\s*: 'تعذّر تحميل بيانات اللوحة\. تحقق من الاتصال ثم أعد المحاولة\.'/);
+  assert.match(catchBlock, /stateEl\.textContent = message;/);
   assert.match(catchBlock, /role="alert"/);
   assert.match(catchBlock, /cardsEl\.setAttribute\('aria-busy', 'false'\)/);
 });

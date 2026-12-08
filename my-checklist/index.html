@@ -18,7 +18,7 @@
     <script src="../assets/checklist-schedule.js?v=20261121164000"></script>
 <script src="../assets/restroom-hourly.js?v=20261121170500"></script>
 <script src="../assets/branch-lifecycle.js?v=20261117194500"></script>
-<script src="../assets/supabase-config.js?v=20261126235000"></script>
+<script src="../assets/supabase-config.js?v=20261208204000"></script>
 <script>
   let currentUser = ZamSession.requireAuth('../index.html');
   // دور المالك متابعة وإدارة فقط؛ لا ينفذ قائمة مهام يومية.
@@ -310,7 +310,9 @@ async function currentBranchIsOperational() {
         // otherwise queries run as anon and multi-category fetch silently fails
         const { data: sessionData, error: sessionError } = await zamClient.auth.getSession();
         if (sessionError || !sessionData?.session?.user?.id) throw sessionError || new Error('جلسة Auth غير متاحة');
-        const { data: freshProfile } = await zamClient.from('profiles').select('*, branches(name, opening_time, closing_time)').eq('id', sessionData.session.user.id).maybeSingle();
+        const { data: freshProfile } = await zamClient.from('profiles')
+            .select('id, full_name, email, role, branch_id, created_at, whatsapp_number, avatar_url, employee_number, status, receives_branch_reports, shift_type, branches(name, opening_time, closing_time)')
+            .eq('id', sessionData.session.user.id).maybeSingle();
         if (freshProfile) {
             Object.assign(currentUser, freshProfile);
             currentBranchHours = freshProfile.branches || {};
@@ -423,7 +425,8 @@ async function uploadEvidence(file) {
     const authUser = await ZamAPI.requireLiveAuth();
     if (String(currentUser?.id || '') !== String(authUser.id)) {
         const { data: freshProfile, error: profileError } = await zamClient.from('profiles')
-            .select('*, branches(name, opening_time, closing_time)').eq('id', authUser.id).maybeSingle();
+            .select('id, full_name, email, role, branch_id, created_at, whatsapp_number, avatar_url, employee_number, status, receives_branch_reports, shift_type, branches(name, opening_time, closing_time)')
+            .eq('id', authUser.id).maybeSingle();
         if (profileError || !freshProfile) throw profileError || new Error('تعذر تحميل ملف المستخدم الحالي.');
         Object.assign(currentUser, freshProfile);
         ZamSession.save(currentUser);
@@ -443,7 +446,8 @@ async function uploadEvidence(file) {
 async function saveTaskCompletion(templateId, notes = null, photo_url = null) {
     const authUser = await ZamAPI.requireLiveAuth();
     const { data: liveProfile, error: liveProfileError } = await zamClient.from('profiles')
-        .select('*, branches(name, opening_time, closing_time)').eq('id', authUser.id).maybeSingle();
+        .select('id, full_name, email, role, branch_id, created_at, whatsapp_number, avatar_url, employee_number, status, receives_branch_reports, shift_type, branches(name, opening_time, closing_time)')
+        .eq('id', authUser.id).maybeSingle();
     if (liveProfileError || !liveProfile) throw liveProfileError || new Error('تعذر تحميل تكليف المستخدم الحالي.');
     Object.assign(currentUser, liveProfile);
     currentBranchHours = liveProfile.branches || {};
@@ -609,8 +613,7 @@ async function loadMyChecklist() {
 
             try {
                 // جلب إيميلات الأدمن والمالك من قاعدة البيانات بشكل ديناميكي
-                const { data: admins } = await zamClient.from('profiles').select('email').in('role', ['Owner', 'Admin']);
-                const emails = (admins || []).map(a => a.email).filter(Boolean);
+                const emails = await ZamAPI.getTaskNotificationEmails();
 
                 if (!emails.length) emails.push('operations@zam.sa');
 
@@ -991,4 +994,3 @@ function scheduleChecklistRefresh() {
 loadMyChecklist().finally(scheduleChecklistRefresh);
 </script>
 </body></html>
-

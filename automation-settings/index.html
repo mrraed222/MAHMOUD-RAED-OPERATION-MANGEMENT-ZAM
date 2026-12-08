@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html dir="rtl" lang="ar"><head>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../assets/supabase-config.js?v=20261126235000"></script>
+<script src="../assets/supabase-config.js?v=20261208204000"></script>
 <script src="../assets/report-recipient-settings.js?v=20261122232900"></script>
 <script>
   const currentUser = ZamSession.requireAuth('../index.html');
@@ -11,7 +11,8 @@
     try {
       const liveAuthUser = await ZamAPI.requireLiveAuth();
       const { data: freshProfile, error: profileError } = await zamClient.from('profiles')
-        .select('*, branches(name)').eq('id', liveAuthUser.id).maybeSingle();
+        .select('id, full_name, email, role, branch_id, created_at, whatsapp_number, avatar_url, employee_number, status, receives_branch_reports, shift_type, branches(name)')
+        .eq('id', liveAuthUser.id).maybeSingle();
       if (profileError || !freshProfile) throw profileError || new Error('تعذر تحميل ملف المستخدم الحالي.');
       Object.assign(currentUser, freshProfile);
       ZamSession.save(currentUser);
@@ -152,8 +153,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   body.zam-page { background: var(--riwaq-bg) !important; color: var(--riwaq-ink); font-family: var(--font-ui); }
   main > header { background: rgba(255,255,255,.94) !important; border-color: var(--riwaq-line) !important; box-shadow: 0 2px 12px rgba(29,47,39,.035) !important; backdrop-filter: blur(12px); }
   main > header h2 { color: var(--riwaq-ink) !important; font-weight: 700; }
-  main > header input[type="text"] { min-height: 40px; }
-  main > header button[data-shift-btn] { min-height: 40px; background: var(--riwaq-surface); border-color: var(--riwaq-line) !important; color: var(--riwaq-muted) !important; }
+  main > header input[type="text"] { min-height: 44px; }
+  main > header button[data-shift-btn] { min-height: 44px; background: var(--riwaq-surface); border-color: var(--riwaq-line) !important; color: var(--riwaq-muted) !important; }
   main > header button[data-shift-btn]:hover { border-color: var(--riwaq-primary) !important; color: var(--riwaq-primary) !important; }
   main > section { padding: 28px 24px 40px; }
   main > section > div:first-child { margin-bottom: 22px; }
@@ -167,7 +168,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   #add-schedule-btn { min-height: 44px; background: var(--riwaq-primary) !important; border-radius: var(--riwaq-radius-sm); }
   #add-schedule-btn:hover { background: var(--riwaq-primary-deep) !important; }
   #schedules-list > div[data-id] { min-height: 58px; gap: 14px; border-color: var(--riwaq-line) !important; }
-  #schedules-list .delete-sched-btn { width: 40px; height: 40px; border-radius: var(--riwaq-radius-sm); }
+  #schedules-list .delete-sched-btn { width: 44px; height: 44px; border-radius: var(--riwaq-radius-sm); }
   #schedules-list .delete-sched-btn:hover { background: var(--riwaq-danger-bg); }
   @media (max-width: 760px) {
     main { margin-right: 0 !important; min-height: 100vh; }
@@ -203,7 +204,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   .recipient-options fieldset { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 8px 18px; border: 1px solid #dce5de; border-radius: 9px; padding: 12px; }
   .recipient-options fieldset[hidden] { display: none; }
   .recipient-options legend { padding: 0 6px; font-weight: 700; }
-  .recipient-branch { min-height: 36px; }
+  .recipient-branch { min-height: 44px; }
   .recipient-actions { display: flex; gap: 10px; flex-wrap: wrap; }
   .recipient-actions button { min-height: 44px; border: 1px solid #dce5de; border-radius: 9px; padding: 8px 16px; background: #fff; }
   #save-recipients { color: #fff; background: #286548; font-weight: 800; }
@@ -211,6 +212,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   #recipient-save-status { min-height: 1.5em; }
   @media(max-width:900px) { .automation-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); } }
   @media(max-width:700px) { .automation-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } .recipient-account { grid-template-columns: 1fr; gap: 10px; } .recipient-options { grid-template-columns: 1fr; } .recipient-options fieldset { grid-column: auto; } .recipient-actions button { flex: 1 1 100%; } }
+  .switch { min-height: 44px; }
+  .tools button, .row-actions button { min-height: 44px !important; }
 </style>
 </head>
 <body class="zam-page"><div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('automation-settings',currentUser.role)})();</script><main><header><h2>إدارة أتمتة التقارير</h2></header><section class="automation-page" aria-labelledby="page-title"><div class="intro"><p>الإعدادات التشغيلية</p><h1 id="page-title">إدارة أتمتة التقارير</h1><p>تحكم في الإرسال الفوري، وأنشئ مواعيد الإرسال بحسب النوع والوردية والفرع.</p></div><section class="panel automation-dashboard" aria-labelledby="automation-dashboard-title"><h2 id="automation-dashboard-title">لوحة حالة الأتمتة</h2><div class="automation-kpis"><div class="automation-kpi"><strong id="automation-kpi-active">—</strong><span>مواعيد نشطة</span></div><div class="automation-kpi"><strong id="automation-kpi-paused">—</strong><span>مواعيد متوقفة</span></div><div class="automation-kpi"><strong id="automation-kpi-summaries">—</strong><span>مواعيد ملخصات للإدارة</span></div><div class="automation-kpi"><strong id="automation-kpi-reminders">—</strong><span>مواعيد تذكيرات</span></div><div class="automation-kpi"><strong id="automation-kpi-recipients">—</strong><span>مستلمون محفوظون</span></div></div><p id="automation-dashboard-note" class="automation-dashboard-note">هذه مؤشرات للإعدادات المحفوظة فقط، وليست إثباتًا لوصول البريد أو نجاح آخر تشغيل.</p></section><section class="panel instant"><div><h2>01 · الإرسال الفوري</h2><p>إرسال نسخة PDF إلى إيميلات الإدارة عند استلام تقرير جديد.</p></div><label class="switch" for="instant-forward-toggle"><span id="instant-state">جارٍ التحقق…</span><input id="instant-forward-toggle" type="checkbox" disabled aria-label="تفعيل الإرسال الفوري"><i aria-hidden="true"></i></label></section><section class="panel recipient-panel" aria-labelledby="recipient-panel-title"><h2 id="recipient-panel-title">02 · مستلمو نسخ التقارير</h2><p>اختر حسابات نشطة لها صلاحية التقارير. مالك النظام مستلم دائم، وحدد مستلمًا رئيسيًا واحدًا على الأقل لإتمام الإرسال. الفروع المتاحة لا تتجاوز صلاحيات الحساب، وتُستبعد الفروع المخططة.</p><div id="recipient-list" aria-live="polite" aria-busy="true"><p role="status">جارٍ تحميل الحسابات المصرح لها…</p></div><div class="recipient-actions"><button type="button" id="retry-recipients">إعادة تحميل الحسابات</button><button type="button" id="save-recipients" disabled>حفظ المستلمين</button></div><p id="recipient-save-status" role="status" aria-live="polite"></p></section><section class="panel"><h2>03 · إنشاء موعد إرسال</h2><p>الفراغ في نطاق الفرع أو الوردية يعني الكل.</p><form id="schedule-form"><div><label for="new-report-type">نوع التقرير</label><select id="new-report-type"><option value="checklist_summary">ملخص تشيك ليست بالفئات</option><option value="manager_reports_summary">ملخص أداء التقارير</option><option value="missed_report_alert">تنبيه تأخر تسليم التقارير</option><option value="employee_task_reminder">تنبيه مهام الموظفين (موجّه لكل موظف حسب فرعه وورديته)</option><option value="supervisor_task_reminder">تنبيه المهام الإشرافية (موجّه لكل مشرف)</option></select></div><div><label for="new-shift-type">نطاق الوردية</label><select id="new-shift-type"><option value="">كل الورديات</option><option value="Morning">الوردية الصباحية</option><option value="Evening">الوردية المسائية</option></select></div><div><label for="new-branch">نطاق الفرع</label><select id="new-branch"><option value="">كل الفروع (تقرير واحد مجمّع)</option></select></div><div><label for="new-send-time">وقت الإرسال اليومي</label><input type="time" id="new-send-time" value="21:00" required></div><button id="add-schedule-btn" type="submit">إضافة الموعد</button></form><p id="shift-scope-help" class="note" role="status" hidden>ملخص أداء التقارير يرسل بريدًا واحدًا يضم ملخص الصباحية والمسائية وإنجاز الفرع بالكامل؛ لا ينطبق عليه اختيار وردية واحدة.</p><p class="note">وقت الجدولة يصف الإعداد المحفوظ فقط؛ لا تثبت هذه الشاشة آلية التنفيذ كل 10 دقائق أو وقت وصول البريد.</p><p id="form-status" role="status" aria-live="polite"></p></section><section class="panel"><div class="list-head"><div><h2>04 · المواعيد المحفوظة</h2><p>راجع الحالة والنطاق، وفعّل الموعد أو أوقفه أو احذفه.</p></div><div class="counts"><span><b id="active-count">—</b> نشط</span><span><b id="paused-count">—</b> متوقف</span></div></div><div class="tools" role="group" aria-label="تصفية المواعيد حسب الوردية"><button type="button" data-shift-btn="Morning" aria-pressed="false">الصباحية</button><button type="button" data-shift-btn="Evening" aria-pressed="false">المسائية</button><button type="button" id="clear-filter" aria-pressed="true">كل الورديات</button><button type="button" id="retry-schedules">إعادة تحميل</button></div><div id="schedules-list" aria-live="polite" aria-busy="true"><p role="status">جارٍ تحميل المواعيد…</p></div></section></section></main>
@@ -258,6 +261,3 @@ setTimeout(() => {
   }
 }, 8000);
 </script></body></html>
-
-
-

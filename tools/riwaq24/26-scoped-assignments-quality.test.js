@@ -92,7 +92,8 @@ test('branch employee progress includes individual tasks through a branch-scoped
   assert.match(api, /list_branch_checklist_template_assignments/);
   assert.match(supervisorDashboard, /getBranchChecklistTemplateAssignments\(branchId\)/);
   assert.match(supervisorDashboard, /assignmentsByProfile: cache\.assignmentsByProfile/);
-  assert.match(supervisorDashboard, /cache\.assignmentDataAvailable \? `\$\{myDone\}\/\$\{mine\.length\}` : 'غير متاح'/);
+  assert.match(supervisorDashboard, /const taskSummary = !cache\.assignmentDataAvailable \? 'غير متاح' : mine\.length \? `\$\{myDone\}\/\$\{mine\.length\}` : 'لا توجد مهام مستحقة'/);
+  assert.match(supervisorDashboard, /لا توجد مهام مستحقة لهذا الموظف في الوردية المحددة/);
 });
 
 test('server validates multi-assignment eligibility and retains category-only override', () => {
@@ -182,6 +183,7 @@ test('Quality assignment is opt-in, cross-branch, and cannot become visit manage
   assert.match(completion, /v_role = 'Quality' AND v_enabled/);
   assert.match(completion, /v_shift_type IS DISTINCT FROM NEW\.shift_type/);
   assert.match(permissions, /empRole!=='Quality'\|\|!\['can_manage_branch_visits','can_review_visit_actions'\]\.includes\(item\.key\)/);
+  assert.match(permissions, /مراقب الجودة يمكن منحه صلاحية تنفيذ الزيارات المسندة إليه/);
   assert.match(visitPage, /person\.role==='Quality'\?'مراقب جودة · عبر الفروع':'مشرف'/);
   assert.match(visitPage, /scheduleShift\.addEventListener\('change'/);
 });

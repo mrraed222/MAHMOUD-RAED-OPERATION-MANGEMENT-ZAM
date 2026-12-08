@@ -8,8 +8,8 @@
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
   <script src="../assets/branch-lifecycle.js?v=20261117194500"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../assets/supabase-config.js?v=20261126235500"></script>
-  <script src="../assets/report-detail-renderer.js?v=20261126235900"></script>
+  <script src="../assets/supabase-config.js?v=20261208204000"></script>
+  <script src="../assets/report-detail-renderer.js?v=20261208214500"></script>
   <script src="../assets/report-log-summary.js?v=20261126193000"></script>
   <script src="../assets/supabase-pagination.js?v=20261122234500"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -166,4 +166,3 @@ document.getElementById('export-btn').addEventListener('click',()=>{if(!reportsD
 async function loadWasteAssociationRows(report){const attempts=[{columns:'id,report_id,shift_type,sheet_key,item_name,quantity,unit,reason',hasShift:true},{columns:'id,report_id,shift_type,item_name,quantity,unit,reason',hasShift:true},{columns:'id,report_id,item_name,quantity,unit,reason',hasShift:false}];for(let i=0;i<attempts.length;i++){try{const attempt=attempts[i];if(isImportedSheetReport(report)&&!attempt.hasShift&&i===attempts.length-1)throw new Error('تعذر التحقق من وردية سجلات الهدر القديمة.');const data=await window.ZamSupabasePagination.fetchAllRows(zamClient,'waste_logs','report_id',report.id,{columns:attempt.columns,orderBy:null,tieBreaker:null});return{data,error:null};}catch(error){if(!isMissingColumnError(error)||i===attempts.length-1)return{data:null,error};}}return{data:null,error:new Error('تعذر تحميل ملخص الهدر.')}}
 </script>
 </body></html>
-

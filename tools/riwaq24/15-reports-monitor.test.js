@@ -47,7 +47,7 @@ function createMonitorHarness({
     document: { getElementById },
     ZamBranchLifecycle: {
       riyadhDateString: () => '2026-11-23',
-      isOperational: branch => branch.isOperational !== false,
+      isOperational: (branch, day) => typeof branch.isOperational === 'function' ? branch.isOperational(day) : branch.isOperational !== false,
     },
     ZamAPI: {
       async requireAdminPerm(permission) {
@@ -213,6 +213,30 @@ test('Owner uses the auth-independent summary RPC without a legacy fallback', as
   assert.equal(harness.elements.get('c-evening-missing').textContent, '1');
 });
 
+test('monthly actual counts only unique expected operational branch/date/shift keys', async () => {
+  const activeDays = new Set(['2026-11-01']);
+  const harness = createMonitorHarness({
+    role: 'Owner',
+    branches: [
+      { id: 'operational-branch', name: 'فرع مؤهل', isOperational: day => activeDays.has(day) },
+      { id: 'planned-branch', name: 'فرع مخطط', isOperational: false },
+    ],
+    rangeSummaryResponse: { data: [
+      { branch_id: 'operational-branch', report_date: '2026-11-01', shift_type: 'Morning' },
+      { branch_id: 'operational-branch', report_date: '2026-11-01', shift_type: 'Morning' },
+      { branch_id: 'planned-branch', report_date: '2026-11-01', shift_type: 'Evening' },
+      { branch_id: 'operational-branch', report_date: '2026-11-01', shift_type: 'Night' },
+      { branch_id: 'operational-branch', report_date: '2026-12-01', shift_type: 'Morning' },
+    ], error: null },
+  });
+  await harness.start();
+
+  assert.equal(harness.elements.get('m-expected').textContent, (2).toLocaleString('ar-SA'));
+  assert.equal(harness.elements.get('m-actual').textContent, (1).toLocaleString('ar-SA'));
+  assert.equal(harness.elements.get('m-missing').textContent, (1).toLocaleString('ar-SA'));
+  assert.equal(harness.elements.get('m-rate').textContent, `${(50).toLocaleString('ar-SA')}%`);
+});
+
 test('Managers do not fall back to the legacy summary or branch APIs when a scoped RPC is missing', async () => {
   const branch = { id: 'branch-1', name: 'فرع الاختبار' };
   const harness = createMonitorHarness({
@@ -271,5 +295,4 @@ test('only the main dashboard is marked as the page allowed to mount the notific
   assert.match(source, /renderZamSidebar\('reports-monitor'/);
   assert.doesNotMatch(source, /id="notif-bell-slot"/);
 });
-
 

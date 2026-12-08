@@ -292,6 +292,16 @@
     });
   }
 
+  function compareExtremes(items, valueKey, minimumCount) {
+    var rows = (items || []).slice();
+    if (rows.length < (minimumCount || 2)) return { sufficient: false, best: [], worst: [], tied: false };
+    var values = rows.map(function (item) { return Number(item[valueKey]) || 0; });
+    var high = Math.max.apply(Math, values), low = Math.min.apply(Math, values);
+    var best = rows.filter(function (item) { return (Number(item[valueKey]) || 0) === high; });
+    var worst = rows.filter(function (item) { return (Number(item[valueKey]) || 0) === low; });
+    return { sufficient: true, best: best, worst: worst, tied: best.length > 1 || worst.length > 1 };
+  }
+
   return {
     normalizeShift: normalizeShift,
     dateStringInZone: dateStringInZone,
@@ -302,6 +312,7 @@
     logShiftForOccurrence: logShiftForOccurrence,
     calculateCompliance: calculateCompliance,
     topIncomplete: topIncomplete,
+    compareExtremes: compareExtremes,
     hourlyOccurrenceCompleted: hourlyOccurrenceCompleted
   };
 });

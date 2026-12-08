@@ -17,7 +17,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../assets/checklist-schedule.js?v=20261122190000"></script>
 <script src="../assets/branch-lifecycle.js?v=20261124154600"></script>
-<script src="../assets/supabase-config.js?v=20261124203300"></script>
+<script src="../assets/supabase-config.js?v=20261208214000"></script>
 <script>
   const currentUser = ZamSession.requireAuth('../index.html');
   const isOwner = currentUser?.role === 'Owner';
@@ -80,6 +80,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   .pending-list { display:grid; gap:12px; }
   .pending-card,.staff-card { border:1px solid var(--riwaq-line); border-radius:14px; padding:16px; background:white; }
   .pending-card { border-inline-start:4px solid #b76539; }
+  .identity-review { grid-column:1/-1; align-items:flex-start; padding:10px; border:1px solid #e6c9b0; border-radius:10px; color:#69401f; background:#fffaf4; }
+  .identity-review input { margin-top:3px; flex:none; }
   .employee-identity { display:flex; align-items:center; gap:12px; min-width:0; }
   .employee-identity img,.avatar-placeholder { width:48px; height:48px; border-radius:50%; object-fit:cover; flex:none; }
   .avatar-placeholder { display:grid; place-items:center; background:#f1eeea; }
@@ -109,7 +111,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   #perms-modal h3 { font-size:22px; font-weight:800; margin-bottom:6px; }
   #perms-modal h4 { font-size:16px; font-weight:800; padding-bottom:8px; border-bottom:1px solid var(--riwaq-line); margin-bottom:8px; }
   .check-list { display:grid; gap:4px; }
-  .check-row { display:flex; align-items:flex-start; gap:10px; padding:8px; border-radius:8px; cursor:pointer; line-height:1.5; }
+  .check-row { display:flex; align-items:flex-start; gap:10px; min-height:44px; padding:10px 8px; border-radius:8px; cursor:pointer; line-height:1.5; }
   .check-row:hover { background:var(--riwaq-bg); }
   .dialog-actions { display:flex; justify-content:flex-start; gap:10px; border-top:1px solid var(--riwaq-line); padding-top:14px; margin-top:14px; }
   .hidden { display:none!important; }
@@ -130,6 +132,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   #staff-profile-modal.hidden { display:none; }
   #staff-profile-modal .dialog { width:min(560px,100%); max-height:90dvh; overflow:auto; background:#fff; border-radius:18px; padding:20px; }
   @media(max-width:760px) { .staff-toolbar,.staff-stats { grid-template-columns:1fr; } }
+</style>
+<style id="permissions-grid-overflow-fix">
+  .permissions-layout { grid-template-columns:minmax(0,1fr); }
+  .permissions-layout > .panel { min-width:0; }
+  .pending-list { grid-template-columns:minmax(0,1fr); }
+  @media(max-width:760px) { .pending-fields,.staff-toolbar,.staff-stats { grid-template-columns:minmax(0,1fr); } }
 </style>
 </head>
 <body class="zam-page bg-background text-on-surface overflow-x-hidden">
@@ -156,10 +164,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     <div id="pending-list" class="pending-list"><p class="hint" role="status">جارٍ تحميل طلبات التسجيل…</p></div>
   </section>
   <section class="panel" aria-labelledby="owner-title" data-owner-only hidden>
-    <div class="section-heading"><div><h2 id="owner-title">حساب المالك</h2><p>غيّر البريد عند الحاجة. اترك رمز المرور فارغًا للإبقاء عليه دون تغيير.</p></div></div>
+    <div class="section-heading"><div><h2 id="owner-title">حساب المالك</h2><p>غيّر البريد عند الحاجة. اترك حقل رمز المرور الجديد فارغًا للإبقاء عليه دون تغيير؛ لا يُعرض الرمز الحالي.</p></div></div>
     <form id="owner-account-form" class="account-grid" novalidate>
       <div class="field"><label for="my-email">البريد الإلكتروني</label><input id="my-email" type="email" autocomplete="email" required dir="ltr"/></div>
-      <div class="field"><label for="my-passcode">رمز المرور الجديد <span class="hint">(اختياري)</span></label><input id="my-passcode" type="password" autocomplete="new-password" minlength="4" maxlength="20" placeholder="اتركه فارغًا لعدم التغيير" dir="ltr"/></div>
+      <div class="field"><label for="my-passcode">رمز المرور الجديد <span class="hint">(اختياري؛ لا يُعرض الحالي)</span></label><input id="my-passcode" type="password" autocomplete="new-password" minlength="4" maxlength="20" placeholder="اتركه فارغًا لعدم التغيير" dir="ltr"/></div>
       <button id="save-my-account" type="submit" class="primary-action">حفظ بيانات الحساب</button>
     </form>
     <p id="my-account-msg" class="message hint" role="status" aria-live="polite"></p>
@@ -194,7 +202,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       <div class="field"><label for="staff-edit-name">الاسم</label><input id="staff-edit-name" autocomplete="name" required/></div>
       <div class="field"><label for="staff-edit-email">البريد الإلكتروني</label><input id="staff-edit-email" type="email" autocomplete="email" dir="ltr"/></div>
       <div class="field"><label for="staff-edit-whatsapp">رقم واتساب</label><input id="staff-edit-whatsapp" inputmode="tel" dir="ltr"/></div>
-      <div class="field" data-owner-only hidden><label for="staff-edit-passcode">رمز المرور الجديد <span class="hint">(اتركه فارغًا دون تغيير)</span></label><input id="staff-edit-passcode" type="password" autocomplete="new-password" minlength="4" maxlength="20" dir="ltr"/></div>
+      <div class="field" data-owner-only hidden><label for="staff-edit-passcode">رمز مرور جديد <span class="hint">(لا يُعرض الحالي؛ اتركه فارغًا دون تغيير)</span></label><input id="staff-edit-passcode" type="password" autocomplete="new-password" minlength="4" maxlength="20" dir="ltr"/></div>
       <div class="field" style="grid-column:1/-1"><label for="staff-edit-photo">الصورة الشخصية</label><input id="staff-edit-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="staff-photo-help"/><span id="staff-photo-help" class="hint">JPEG أو PNG أو WebP، صورة واحدة بحد أقصى 5 ميجابايت.</span></div>
     </div>
     <p id="staff-profile-message" class="message" role="status" aria-live="polite"></p>
@@ -232,17 +240,22 @@ document.getElementById('my-email').value = currentUser.email || '';
 const accountForm=document.getElementById('owner-account-form');
 accountForm.addEventListener('submit', async event => {
   event.preventDefault(); const email=document.getElementById('my-email').value.trim();
-  const pass=document.getElementById('my-passcode').value.trim(); const msg=document.getElementById('my-account-msg');
+  const passInput=document.getElementById('my-passcode'),pass=passInput.value.trim(); const msg=document.getElementById('my-account-msg');
   msg.textContent='';
   if (!email || !document.getElementById('my-email').checkValidity()) { msg.textContent='أدخل بريدًا إلكترونيًا صالحًا.'; msg.className='message text-error'; document.getElementById('my-email').focus(); return; }
   if (!isValidEditablePasscode(pass)) { msg.textContent='رمز المرور يجب أن يكون من 4 إلى 20 حرفًا أو رقمًا أو رمزًا.'; msg.className='message text-error'; document.getElementById('my-passcode').focus(); return; }
   const btn=document.getElementById('save-my-account'); btn.disabled=true; btn.textContent='جارٍ الحفظ…';
-  const payload={email}; if(pass) payload.passcode=pass;
-  try { const {error}=await zamClient.from('profiles').update(payload).eq('id',currentUser.id); if(error) throw error;
-    currentUser.email=email; if(pass) currentUser.passcode=pass; ZamSession.save(currentUser); document.getElementById('my-passcode').value='';
+  let emailSaved=false;
+  try {
+    const {error}=await zamClient.from('profiles').update({email}).eq('id',currentUser.id); if(error) throw error;
+    emailSaved=true; currentUser.email=email; ZamSession.save(currentUser);
+    if(pass) await ZamAPI.changeOwnPasscode(pass);
     msg.textContent='تم حفظ بيانات الحساب.'; msg.className='message text-tertiary-container font-bold';
-  } catch(err) { console.error(err); msg.textContent=err.message?.includes('duplicate')?'رمز المرور ده مستخدم بالفعل.':'تعذّر حفظ الحساب. تحقق من الاتصال وحاول مجددًا.'; msg.className='message text-error'; }
-  finally { btn.disabled=false; btn.textContent='حفظ بيانات الحساب'; }
+  } catch(err) {
+    console.error(err);
+    msg.textContent=emailSaved?'تم تحديث البريد، لكن تعذّر تغيير رمز المرور. أعد المحاولة؛ البريد محفوظ والرمز لم يتغير.':'تعذّر حفظ الحساب. تحقق من الاتصال وحاول مجددًا.';
+    msg.className='message text-error';
+  } finally { passInput.value=''; btn.disabled=false; btn.textContent='حفظ بيانات الحساب'; }
 });
 let branchesCache=[]; let permsCache={}; let managerReportScopeCache={}; let managerScopeAvailable=false; let managerScopeLoadError=null; let permissionDataAvailable=false;
 function managerScopeErrorText(error) { return error?.code==='MANAGER_SCOPE_UNCONFIGURED'?'ميزة نطاق فروع المدير غير مهيأة على قاعدة البيانات الحالية؛ لم يُحمّل أو يُحفظ أي نطاق.':error?.code==='MANAGER_SCOPE_INVALID'?'بيانات نطاق مدير الفرع غير متسقة مع الفرع الأساسي أو الفروع التشغيلية؛ تم تعطيل تعديل نطاقات المدير منعًا لتوسيع الوصول.': 'تعذّر تحميل نطاق فروع المدير؛ لم يُعرض نطاق افتراضي ولم يُغيّر أي نطاق. تحقق من الاتصال والصلاحيات ثم أعد المحاولة.'; }
@@ -296,8 +309,8 @@ async function openPermsEditor(empId, empName, empRole, empBranchId, empShiftTyp
   const reportScopePanel=isManagerRole(empRole)?(managerScopeAvailable?`<section id="manager-report-scope-panel" class="panel" aria-labelledby="manager-scope-title" style="margin-top:14px;padding:14px"><h4 id="manager-scope-title">نطاق فروع المدير</h4><p class="hint">${managerType==='branch'?'مدير فرع: فرع الموظف الأساسي فقط، ولا يمكن توسيع هذا النطاق.':'مدير فروع: كل الفروع التشغيلية أو مجموعة فروع محددة.'}</p><label for="manager-report-scope-mode">الفروع المسموح بها</label><select id="manager-report-scope-mode" class="w-full" ${managerType==='branch'?'disabled':''}><option value="all" ${reportMode==='all'?'selected':''}>كل الفروع التشغيلية</option><option value="selected" ${reportMode==='selected'?'selected':''}>فروع محددة</option></select><div id="manager-report-branch-options" class="check-list ${reportMode==='selected'?'':'hidden'}" style="max-height:180px;overflow:auto;margin-top:8px">${managerBranches.map(branch=>`<label class="check-row"><input type="checkbox" class="manager-report-branch-checkbox" value="${escapeHtml(branch.id)}" ${reportBranchIds.includes(branch.id)?'checked':''} ${managerType==='branch'?'disabled':''}><span>${escapeHtml(branch.name)}</span></label>`).join('')||'<p class="hint">لا توجد فروع تشغيلية متاحة للاختيار.</p>'}</div><p class="hint">لا تظهر الفروع المخططة. ${reportScope?'':'لا يوجد نطاق محفوظ؛ الإعداد الأولي محصور بفرع الموظف الأساسي، ولا تُمنح صلاحيات قراءة حتى تُفعّل خياراتها صراحةً.'}</p>${managerType==='branch'&&!primaryBranch?'<p class="text-error" role="alert">لا يمكن إعداد مدير فرع دون فرع أساسي تشغيلي محدد للموظف.</p>':''}</section>`:`<section id="manager-report-scope-panel" class="panel" role="status" aria-live="polite" style="margin-top:14px;padding:14px"><h4>نطاق فروع المدير</h4><p class="hint">${escapeHtml(managerScopeErrorText(managerScopeLoadError))}</p></section>`):'';
   const managerReadPanel=isManagerRole(empRole)?`<section id="manager-read-permissions" class="panel" aria-labelledby="manager-read-title" style="margin-top:14px;padding:14px"><h4 id="manager-read-title">صلاحيات قراءة المدير</h4><p class="hint">كل خيار مستقل ويبدأ مغلقًا. لا يمنح صلاحية إضافة البيانات أو تعديلها أو حذفها.</p><div class="check-list">${MANAGER_READ_PERMS.map(item=>`<label class="check-row"><input type="checkbox" class="perm-checkbox manager-read-checkbox" data-key="${item.key}" ${reportScope?.[item.key]===true?'checked':''} ${managerScopeAvailable?'':'disabled'}><span>${item.label}</span></label>`).join('')}</div>${managerScopeAvailable?'':'<p class="hint" role="status">لم تُحمّل هذه الخيارات؛ لم يتم استبدالها بقيم افتراضية.</p>'}</section>`:'';
   const supervisorScopePanel=empRole==='Supervisor'?`<section id="supervisor-report-scope-panel" class="panel" aria-labelledby="supervisor-scope-title" style="margin-top:14px;padding:14px"><h4 id="supervisor-scope-title">نطاق قراءة المشرف</h4><p class="hint">النطاق الأساسي هو فرع الموظف وورديته. أضف فروعًا أو ورديات إضافية فقط عند الحاجة، ثم فعّل نوع السجل المطلوب. لا تمنح هذه الخيارات وصولًا لكل الفروع تلقائيًا.</p><div class="check-list"><label class="check-row"><input type="checkbox" class="supervisor-read-checkbox" data-key="can_view_checklist_logs" ${supervisorScope?.can_view_checklist_logs===true?'checked':''} ${supervisorScopeUnavailable?'disabled':''}><span>سجل تنفيذ التشيك ليست والصور</span></label><label class="check-row"><input type="checkbox" class="supervisor-read-checkbox" data-key="can_view_daily_reports" ${supervisorScope?.can_view_daily_reports===true?'checked':''} ${supervisorScopeUnavailable?'disabled':''}><span>سجل التقارير اليومية والملخصات</span></label><label class="check-row"><input type="checkbox" class="supervisor-read-checkbox" data-key="can_view_visit_reports" ${supervisorScope?.can_view_visit_reports===true?'checked':''} ${supervisorScopeUnavailable?'disabled':''}><span>سجل زيارات الفرع والإجراءات</span></label></div><div class="field" style="margin-top:12px"><label>الفروع الإضافية المسموح بها</label><div class="check-list" style="max-height:160px;overflow:auto">${branchesCache.filter(isOperationalBranch).map(branch=>`<label class="check-row"><input type="checkbox" class="supervisor-branch-checkbox" value="${escapeHtml(branch.id)}" ${(supervisorScope?.branch_ids||[]).includes(branch.id)?'checked':''} ${supervisorScopeUnavailable?'disabled':''}><span>${escapeHtml(branch.name)}</span></label>`).join('')}</div></div><div class="field" style="margin-top:12px"><label>الورديات الإضافية</label><div class="check-list"><label class="check-row"><input type="checkbox" class="supervisor-shift-checkbox" value="Morning" ${(supervisorScope?.shift_types||[]).includes('Morning')?'checked':''} ${supervisorScopeUnavailable?'disabled':''}><span>الصباحية</span></label><label class="check-row"><input type="checkbox" class="supervisor-shift-checkbox" value="Evening" ${(supervisorScope?.shift_types||[]).includes('Evening')?'checked':''} ${supervisorScopeUnavailable?'disabled':''}><span>المسائية</span></label></div></div>${supervisorScopeUnavailable?'<p class="hint text-error" role="status">نطاق المشرف غير مهيأ في قاعدة البيانات الحالية؛ لم يتم عرض قيم افتراضية أو حفظ أي تغيير.</p>':''}</section>`:'';
-  const roleScopeHelp={Supervisor:'المشرف يرى فرعه وورديته افتراضيًا. النطاق الإضافي أدناه يفتح سجلًا محددًا فقط للفروع والورديات المحددة.',BranchManager:'مدير الفرع يرى فرعه في الورديتين، مع خيارات قراءة مستقلة للسجلات.',Manager:'مدير الفروع يرى الفروع التشغيلية المحددة أو كلها، مع خيارات قراءة مستقلة ولوحة الفروع.',Quality:'مراقب الجودة يمكن منحه صلاحيات تنفيذ أو إسناد الزيارات دون تحويله إلى مدير أو منحه وصولًا عامًا.'};
-  const visiblePerms=PERMS.filter(item=>!isManagerRole(empRole)||item.key!=='can_view_all_reports');
+  const roleScopeHelp={Supervisor:'المشرف يرى فرعه وورديته افتراضيًا. النطاق الإضافي أدناه يفتح سجلًا محددًا فقط للفروع والورديات المحددة.',BranchManager:'مدير الفرع يرى فرعه في الورديتين، مع خيارات قراءة مستقلة للسجلات.',Manager:'مدير الفروع يرى الفروع التشغيلية المحددة أو كلها، مع خيارات قراءة مستقلة ولوحة الفروع.',Quality:'مراقب الجودة يمكن منحه صلاحية تنفيذ الزيارات المسندة إليه دون تحويله إلى مدير أو منحه وصولًا عامًا.'};
+  const visiblePerms=PERMS.filter(item=>(!isManagerRole(empRole)||item.key!=='can_view_all_reports')&&(empRole!=='Quality'||!['can_manage_branch_visits','can_review_visit_actions'].includes(item.key)));
   const modal=document.createElement('div'); modal.id='perms-modal'; modal.setAttribute('role','presentation');
   modal.innerHTML=`<section class="dialog" role="dialog" aria-modal="true" aria-labelledby="perms-title" tabindex="-1"><h3 id="perms-title">صلاحيات ${escapeHtml(empName)}</h3><p class="hint">حدد فئات المهام والصلاحيات الإدارية. إسناد المهمة الفردي يتجاوز الفئة فقط، ومراجعة إثبات الزيارة منفصلة عن تنفيذها.</p>${roleScopeHelp[empRole]?`<p class="hint role-scope-help"><strong>${escapeHtml(ROLE_LABELS[empRole]||empRole)}:</strong> ${escapeHtml(roleScopeHelp[empRole])}</p>`:''}
   <div style="margin-top:18px"><h4>فئات قوائم المهام المسندة</h4><div class="check-list">${categories.map(cat=>`<label class="check-row"><input type="checkbox" class="category-checkbox" data-category="${escapeHtml(cat)}" ${activeCategories.includes(cat)?'checked':''}><span>${escapeHtml(cat)}</span></label>`).join('')}</div></div>
@@ -352,7 +365,7 @@ function renderStaff(){
   if(!isOwner){
     list.innerHTML=`<table class="staff-table"><caption class="sr-only">دليل الموظفين وبيانات التواصل</caption><thead><tr><th scope="col">الموظف</th><th scope="col">الدور</th><th scope="col">الفرع</th><th scope="col">بيانات التواصل</th><th scope="col">تعديل</th></tr></thead><tbody>${visible.map(emp=>`<tr class="staff-row" data-id="${escapeHtml(emp.id)}"><td data-label="الموظف"><div class="employee-identity">${emp.avatar_url?`<img alt="" src="${escapeHtml(emp.avatar_url)}" loading="lazy">`:'<div class="avatar-placeholder" aria-hidden="true">موظف</div>'}<div><strong>${escapeHtml(emp.full_name||'—')}</strong><span class="status-chip">${escapeHtml(STAFF_STATUS_LABELS[emp.status]||emp.status||'غير محدد')}</span></div></div></td><td data-label="الدور">${escapeHtml(ROLE_LABELS[emp.role]||emp.role||'—')}</td><td data-label="الفرع">${escapeHtml(emp.branches?.name||branchesCache.find(branch=>branch.id===emp.branch_id)?.name||'—')}</td><td data-label="بيانات التواصل"><span dir="auto">${escapeHtml(emp.email||'لا يوجد بريد')}</span><br><span dir="auto">${escapeHtml(emp.whatsapp_number||'لا يوجد واتساب')}</span></td><td data-label="تعديل"><button type="button" class="edit-staff-contact-btn quiet-action">تعديل التواصل والصورة</button></td></tr>`).join('')}</tbody></table>`;
   }else{
-    list.innerHTML=`<table class="staff-table"><caption class="sr-only">حسابات الموظفين وإعداداتها</caption><thead><tr><th scope="col">الموظف</th><th scope="col">الدور</th><th scope="col">الفرع والوردية ورمز المرور</th><th scope="col">الصلاحيات والحفظ</th></tr></thead><tbody>${visible.map(emp=>{const pathRole=managerRoleFor(emp);return `<tr class="staff-row" data-id="${escapeHtml(emp.id)}" data-name="${escapeHtml(emp.full_name)}"><td data-label="الموظف"><div class="staff-identity"><h3>${escapeHtml(emp.full_name)} ${emp.id===currentUser.id?'<span class="hint">(أنت)</span>':''} ${emp.status==='rejected'?'<span class="text-error">(مرفوض)</span>':''}</h3><p class="hint" dir="auto">${escapeHtml(emp.email||'')}</p><span class="status-chip">${escapeHtml(ROLE_LABELS[pathRole]||pathRole||'')}</span><button type="button" class="edit-staff-contact-btn quiet-action">بيانات التواصل والصورة</button></div></td><td data-label="الدور"><div class="field"><label class="sr-only">المسار الوظيفي</label><select class="role-select" aria-label="المسار الوظيفي" ${emp.id===currentUser.id?'disabled':''}>${roleOptionsHTML(pathRole,managerScopeAvailable)}</select></div></td><td data-label="الفرع والوردية ورمز المرور"><div class="staff-fields"><div class="field"><label>الفرع</label><select class="branch-select"><option value="">بدون فرع</option>${branchesCache.map(branch=>`<option value="${escapeHtml(branch.id)}" ${branch.id===emp.branch_id?'selected':''}>${escapeHtml(branch.name)}</option>`).join('')}</select></div><div class="field"><label>الوردية</label><select class="shift-select"><option value="Morning" ${emp.shift_type==='Morning'?'selected':''}>صباحي</option><option value="Evening" ${emp.shift_type==='Evening'?'selected':''}>مسائي</option><option value="Both" ${emp.shift_type==='Both'?'selected':''}>كلاهما</option></select></div><div class="field"><label>رمز المرور</label><input type="password" class="passcode-input" autocomplete="new-password" minlength="4" maxlength="20" value="${escapeHtml(emp.passcode||'')}" dir="ltr"></div></div></td><td data-label="الصلاحيات والحفظ"><div class="staff-actions"><div class="perms-cell">${permsCellHTML(emp)}</div><button type="button" class="save-row-btn primary-action">حفظ تغييرات الموظف</button><span class="row-msg message" role="status" aria-live="polite"></span></div></td></tr>`;}).join('')}</tbody></table>`;
+    list.innerHTML=`<table class="staff-table"><caption class="sr-only">حسابات الموظفين وإعداداتها</caption><thead><tr><th scope="col">الموظف</th><th scope="col">الدور</th><th scope="col">الفرع والوردية ورمز مرور جديد</th><th scope="col">الصلاحيات والحفظ</th></tr></thead><tbody>${visible.map(emp=>{const pathRole=managerRoleFor(emp);return `<tr class="staff-row" data-id="${escapeHtml(emp.id)}" data-name="${escapeHtml(emp.full_name)}"><td data-label="الموظف"><div class="staff-identity"><h3>${escapeHtml(emp.full_name)} ${emp.id===currentUser.id?'<span class="hint">(أنت)</span>':''} ${emp.status==='rejected'?'<span class="text-error">(مرفوض)</span>':''}</h3><p class="hint" dir="auto">${escapeHtml(emp.email||'')}</p><span class="status-chip">${escapeHtml(ROLE_LABELS[pathRole]||pathRole||'')}</span><button type="button" class="edit-staff-contact-btn quiet-action">بيانات التواصل والصورة</button></div></td><td data-label="الدور"><div class="field"><label class="sr-only">المسار الوظيفي</label><select class="role-select" aria-label="المسار الوظيفي" ${emp.id===currentUser.id?'disabled':''}>${roleOptionsHTML(pathRole,managerScopeAvailable)}</select></div></td><td data-label="الفرع والوردية ورمز مرور جديد"><div class="staff-fields"><div class="field"><label>الفرع</label><select class="branch-select"><option value="">بدون فرع</option>${branchesCache.map(branch=>`<option value="${escapeHtml(branch.id)}" ${branch.id===emp.branch_id?'selected':''}>${escapeHtml(branch.name)}</option>`).join('')}</select></div><div class="field"><label>الوردية</label><select class="shift-select"><option value="Morning" ${emp.shift_type==='Morning'?'selected':''}>صباحي</option><option value="Evening" ${emp.shift_type==='Evening'?'selected':''}>مسائي</option><option value="Both" ${emp.shift_type==='Both'?'selected':''}>كلاهما</option></select></div><div class="field"><label>رمز مرور جديد (اختياري)</label><input type="password" class="passcode-input" autocomplete="new-password" minlength="4" maxlength="20" value="" dir="ltr" aria-describedby="passcode-help-${escapeHtml(emp.id)}"><span class="hint" id="passcode-help-${escapeHtml(emp.id)}">لا يُعرض الرمز الحالي؛ اتركه فارغًا دون تغيير.</span></div></div></td><td data-label="الصلاحيات والحفظ"><div class="staff-actions"><div class="perms-cell">${permsCellHTML(emp)}</div><button type="button" class="save-row-btn primary-action">حفظ تغييرات الموظف</button><span class="row-msg message" role="status" aria-live="polite"></span></div></td></tr>`;}).join('')}</tbody></table>`;
   }
   list.querySelectorAll('.edit-staff-contact-btn').forEach(button=>button.addEventListener('click',()=>openStaffProfileModal(button.closest('.staff-row')?.dataset.id)));
   if(isOwner){
@@ -392,23 +405,24 @@ async function saveStaffProfile(){
   const allowedTypes={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
   if(file&&(!allowedTypes[file.type]||file.size>5*1024*1024)){message.textContent='اختر صورة JPEG أو PNG أو WebP لا تتجاوز 5 ميجابايت.';message.className='message text-error';return;}
   const payload={full_name:name,email,whatsapp_number:whatsapp};
-  const passcode=document.getElementById('staff-edit-passcode').value.trim();
+  const passcodeInput=document.getElementById('staff-edit-passcode'),passcode=passcodeInput.value.trim();
   if(isOwner&&!isValidEditablePasscode(passcode)){message.textContent='رمز المرور يجب أن يكون من 4 إلى 20 حرفًا أو رقمًا أو رمزًا.';message.className='message text-error';document.getElementById('staff-edit-passcode').focus();return;}
-  if(isOwner&&passcode){payload.passcode=passcode;payload.passcode_reset_requested=false;}
-  let uploadedPath=null,saved=false;button.disabled=true;button.textContent='جارٍ الحفظ…';message.textContent='';
+  let uploadedPath=null,profileSaved=false;button.disabled=true;button.textContent='جارٍ الحفظ…';message.textContent='';
   try{
     await zamClient.auth.getSession();
     if(file){const extension=allowedTypes[file.type];uploadedPath=`${employee.id}/${Date.now()}.${extension}`;const {error:uploadError}=await zamClient.storage.from('avatars').upload(uploadedPath,file,{upsert:false,contentType:file.type,cacheControl:'3600'});if(uploadError)throw uploadError;const {data}=zamClient.storage.from('avatars').getPublicUrl(uploadedPath);payload.avatar_url=data.publicUrl;}
-    const {error}=await zamClient.from('profiles').update(payload).eq('id',employee.id);if(error)throw error;saved=true;
+    await ZamAPI.updateManagedStaffContact({profileId:employee.id,fullName:name,email,whatsappNumber:whatsapp,avatarUrl:payload.avatar_url||null});profileSaved=true;
+    if(isOwner&&passcode)await ZamAPI.changeManagedProfilePasscode(employee.id,passcode);
     if(employee.id===currentUser.id){Object.assign(currentUser,payload);ZamSession.save(currentUser);}
     closeStaffProfileModal();await loadStaff();
-  }catch(error){console.error(error);if(uploadedPath&&!saved){try{await zamClient.storage.from('avatars').remove([uploadedPath]);}catch(cleanupError){console.warn('New avatar cleanup failed:',cleanupError);}}
-    message.textContent=error.message?.toLowerCase().includes('duplicate')?'تعذّر الحفظ: البريد أو رمز المرور مستخدم بالفعل.':'تعذّر حفظ البيانات. تحقق من صلاحية الوصول والاتصال ثم أعد المحاولة.';message.className='message text-error';
-  }finally{button.disabled=false;button.textContent='حفظ بيانات الطاقم';}
+  }catch(error){console.error(error);if(uploadedPath&&!profileSaved){try{await zamClient.storage.from('avatars').remove([uploadedPath]);}catch(cleanupError){console.warn('New avatar cleanup failed:',cleanupError);}}
+    const duplicate=error.code==='23505'||error.message?.toLowerCase().includes('duplicate');
+    message.textContent=profileSaved?(duplicate?'حُفظت بيانات الموظف، لكن رمز المرور الجديد مستخدم بالفعل؛ لم يتغير الرمز.':'حُفظت بيانات الموظف، لكن تعذّر تغيير رمز المرور؛ أعد المحاولة من الحقل الفارغ.'):(duplicate?'تعذّر الحفظ: البريد مستخدم بالفعل.':'تعذّر حفظ البيانات. تحقق من صلاحية الوصول والاتصال ثم أعد المحاولة.');message.className='message text-error';
+  }finally{passcodeInput.value='';button.disabled=false;button.textContent='حفظ بيانات الطاقم';}
 }
 async function saveOwnerStaffRow(card,button){
   const message=card.querySelector('.row-msg'),employee=staffCache.find(row=>row.id===card.dataset.id);if(!employee)return;
-  const rolePath=card.querySelector('.role-select').value,profileRole=profileRoleFor(rolePath),branchId=card.querySelector('.branch-select').value||null,shiftType=card.querySelector('.shift-select').value,passcode=card.querySelector('.passcode-input').value.trim();
+  const passcodeInput=card.querySelector('.passcode-input'),rolePath=card.querySelector('.role-select').value,profileRole=profileRoleFor(rolePath),branchId=card.querySelector('.branch-select').value||null,shiftType=card.querySelector('.shift-select').value,passcode=passcodeInput.value.trim();
   const branch=branchesCache.find(item=>item.id===branchId),oldScope=managerReportScopeCache[employee.id]||null;
   if(!isValidEditablePasscode(passcode)){message.textContent='رمز المرور يجب أن يكون من 4 إلى 20 حرفًا أو رقمًا أو رمزًا.';message.className='row-msg message text-error';card.querySelector('.passcode-input').focus();return;}
   const targetManager=isManagerRole(rolePath),managerType=rolePath==='BranchManager'?'branch':'branches';
@@ -417,6 +431,7 @@ async function saveOwnerStaffRow(card,button){
   if(targetManager&&employee.role!=='Manager'&&(!branchId||!branchOperational)){message.textContent='يلزم فرع أساسي تشغيلي قبل إعداد نطاق المدير دون وصول افتراضي.';message.className='row-msg message text-error';return;}
   if(targetManager&&!managerScopeAvailable&&!(employee.role==='Manager'&&rolePath==='Manager'&&branchId===employee.branch_id)){message.textContent='لم يتغير الدور أو الفرع: نطاق المدير غير متاح أو غير محمّل.';message.className='row-msg message text-error';return;}
   button.disabled=true;button.textContent='جارٍ الحفظ…';
+  let profileFieldsSaved=false,profileFieldsFinalized=false,passcodeSaved=false;
   try{
     const readFlags=Object.fromEntries(MANAGER_READ_PERMS.map(item=>[item.key,oldScope?.[item.key]===true]));
     const noReadFlags=Object.fromEntries(MANAGER_READ_PERMS.map(item=>[item.key,false]));
@@ -428,7 +443,7 @@ async function saveOwnerStaffRow(card,button){
       await ZamAPI.saveManagerReportScope(employee.id,type,mode,ids,flags.can_view_daily_checklist_summary,flags.can_view_checklist_logs,flags.can_view_visit_reports,flags.can_view_analytics);
       managerReportScopeCache[employee.id]={manager_type:type,scope_mode:mode,branchIds:ids,...flags};
     };
-    const profilePayload={role:profileRole,branch_id:branchId,shift_type:shiftType};if(passcode)profilePayload.passcode=passcode;
+    const updateProfileFields=role=>ZamAPI.updateManagedProfileFields({profileId:employee.id,role,branchId,shiftType,status:employee.status,receivesBranchReports:employee.receives_branch_reports??false});
     const isExistingManager=employee.role==='Manager';
     const branchScopeNeedsRefresh=targetManager&&managerType==='branch'&&(oldScope?.manager_type!=='branch'||oldScope?.scope_mode!=='selected'||oldScope?.branchIds?.length!==1||oldScope?.branchIds?.[0]!==branchId);
     const needsScopeWrite=targetManager&&managerScopeAvailable&&(!oldScope||oldScope.manager_type!==managerType||branchScopeNeedsRefresh);
@@ -443,49 +458,52 @@ async function saveOwnerStaffRow(card,button){
       // Stage the new primary branch while the profile keeps its non-Manager role.
       // Then replace any stale scope with explicit deny-by-default flags, and only
       // activate the Manager role after the scope write succeeds.
-      const stagePayload={...profilePayload,role:employee.role};
-      const {error:stageError}=await zamClient.from('profiles').update(stagePayload).eq('id',employee.id);if(stageError)throw stageError;
+      await updateProfileFields(employee.role);profileFieldsSaved=true;
       await saveScope(managerType,scopeMode,scopeBranchIds,noReadFlags);
-      const {error:activateError}=await zamClient.from('profiles').update({role:'Manager'}).eq('id',employee.id);if(activateError)throw activateError;
+      await updateProfileFields('Manager');profileFieldsFinalized=true;
     }else{
       const scopeMustFollowProfile=needsScopeWrite&&isExistingManager&&managerType==='branch'&&branchId!==employee.branch_id&&!broadToBranchMove;
       if(needsScopeWrite&&!scopeMustFollowProfile&&!broadToBranchMove)await saveScope(managerType,scopeMode,scopeBranchIds,readFlags);
-      const {error}=await zamClient.from('profiles').update(profilePayload).eq('id',employee.id);if(error)throw error;
+      await updateProfileFields(profileRole);profileFieldsSaved=true;profileFieldsFinalized=true;
       if(needsScopeWrite&&scopeMustFollowProfile)await saveScope(managerType,scopeMode,scopeBranchIds,readFlags);
       else if(broadToBranchMove)await saveScope('branch','selected',[branchId],readFlags);
     }
+    if(passcode){await ZamAPI.changeManagedProfilePasscode(employee.id,passcode);passcodeSaved=true;}
     message.textContent='تم حفظ التغييرات.';message.className='row-msg message text-tertiary-container font-bold';await loadStaff();
   }catch(error){
     console.error(error);
-    message.textContent=error.message==='manager_scope_empty'?'لم يُحفظ النطاق: اختر فرعًا تشغيليًا صريحًا أولًا.':error.message==='manager_must_be_active'?'لا يمكن إعداد دور مدير قبل تفعيل الحساب.':error.code==='MANAGER_SCOPE_UNCONFIGURED'?'لم يكتمل حفظ نطاق المدير؛ أعد المحاولة بعد تهيئة migration المحلي.':error.message?.includes('duplicate')?'رمز المرور مستخدم؛ اختر رمزًا آخر.':'تعذّر الحفظ أو تطبيق النطاق بأمان. تحقق من الفرع وحالة الحساب ثم أعد المحاولة.';
+    const duplicate=error.code==='23505'||error.message?.toLowerCase().includes('duplicate');
+    message.textContent=profileFieldsFinalized&&passcode&&!passcodeSaved?(duplicate?'حُفظت بيانات الموظف، لكن رمز المرور الجديد مستخدم بالفعل؛ لم يتغير الرمز.':'حُفظت بيانات الموظف، لكن تعذّر تغيير رمز المرور؛ أعد المحاولة.') :profileFieldsSaved&&!profileFieldsFinalized?'حُفظت بيانات المرحلة الأولية، لكن لم يُعتمد تغيير دور المدير؛ تحقق من نطاق المدير قبل إعادة المحاولة.':error.message==='manager_scope_empty'?'لم يُحفظ النطاق: اختر فرعًا تشغيليًا صريحًا أولًا.':error.message==='manager_must_be_active'?'لا يمكن إعداد دور مدير قبل تفعيل الحساب.':error.code==='MANAGER_SCOPE_UNCONFIGURED'?'لم يكتمل حفظ نطاق المدير؛ أعد المحاولة بعد تهيئة migration المحلي.':duplicate?'تعذّر حفظ التغييرات؛ تحقّق من عدم تكرار الرمز الجديد.':'تعذّر الحفظ أو تطبيق النطاق بأمان. تحقق من الفرع وحالة الحساب ثم أعد المحاولة.';
     message.className='row-msg message text-error';
-  }finally{button.disabled=false;button.textContent='حفظ تغييرات الموظف';}
+  }finally{passcodeInput.value='';button.disabled=false;button.textContent='حفظ تغييرات الموظف';}
 }
 function renderPending(pending) {
   const list=document.getElementById('pending-list'),count=document.getElementById('pending-count');count.textContent=`${pending.length} ${pending.length===1?'طلب':'طلبات'}`;
   if(!pending.length){list.innerHTML='<p class="hint">لا توجد طلبات تسجيل معلّقة حاليًا.</p>';return;}
-  list.innerHTML=pending.map(emp=>`<article class="pending-card" data-id="${escapeHtml(emp.id)}"><div class="employee-identity">${emp.avatar_url?`<img alt="" src="${escapeHtml(emp.avatar_url)}">`:'<div class="avatar-placeholder" aria-hidden="true">موظف</div>'}<div><p><strong>${escapeHtml(emp.full_name)}</strong> <span class="hint">(${escapeHtml(emp.employee_number||'—')})</span></p><p class="hint" dir="auto">${escapeHtml(emp.email||'—')} ${emp.whatsapp_number?' · '+escapeHtml(emp.whatsapp_number):''}</p></div></div><div class="pending-fields"><div class="field"><label for="pending-role-${escapeHtml(emp.id)}">الدور</label><select id="pending-role-${escapeHtml(emp.id)}" class="p-role-select">${roleOptionsHTML(emp.role==='Owner'?'':emp.role,managerScopeAvailable).replace(/<option value="Owner"[^>]*>.*?\/option>/,'')}</select></div><div class="field"><label for="pending-branch-${escapeHtml(emp.id)}">الفرع</label><select id="pending-branch-${escapeHtml(emp.id)}" class="p-branch-select"><option value="">بدون فرع</option>${branchesCache.map(branch=>`<option value="${escapeHtml(branch.id)}" ${branch.id===emp.branch_id?'selected':''}>${escapeHtml(branch.name)}</option>`).join('')}</select></div><div class="field"><label for="pending-shift-${escapeHtml(emp.id)}">الوردية</label><select id="pending-shift-${escapeHtml(emp.id)}" class="p-shift-select"><option value="Morning" ${emp.shift_type==='Morning'?'selected':''}>صباحي</option><option value="Evening" ${emp.shift_type==='Evening'?'selected':''}>مسائي</option><option value="Both" ${emp.shift_type==='Both'?'selected':''}>كلاهما</option></select></div><label class="report-choice"><input type="checkbox" class="p-reports-check"> يستلم ملخص/تقرير فرعه</label><div class="button-row"><button class="approve-btn">قبول الطلب</button><button class="reject-btn">رفض الطلب</button></div><p class="message pending-msg" role="status" aria-live="polite"></p></div></article>`).join('');
+  list.innerHTML=pending.map(emp=>`<article class="pending-card" data-id="${escapeHtml(emp.id)}"><div class="employee-identity">${emp.avatar_url?`<img alt="" src="${escapeHtml(emp.avatar_url)}">`:'<div class="avatar-placeholder" aria-hidden="true">موظف</div>'}<div><p><strong>${escapeHtml(emp.full_name)}</strong> <span class="hint">(${escapeHtml(emp.employee_number||'—')})</span></p><p class="hint" dir="auto">${escapeHtml(emp.email||'—')} ${emp.whatsapp_number?' · '+escapeHtml(emp.whatsapp_number):''}</p></div></div><div class="pending-fields"><div class="field"><label for="pending-role-${escapeHtml(emp.id)}">الدور</label><select id="pending-role-${escapeHtml(emp.id)}" class="p-role-select">${roleOptionsHTML(emp.role==='Owner'?'':emp.role,managerScopeAvailable).replace(/<option value="Owner"[^>]*>.*?\/option>/,'')}</select></div><div class="field"><label for="pending-branch-${escapeHtml(emp.id)}">الفرع</label><select id="pending-branch-${escapeHtml(emp.id)}" class="p-branch-select"><option value="">بدون فرع</option>${branchesCache.map(branch=>`<option value="${escapeHtml(branch.id)}" ${branch.id===emp.branch_id?'selected':''}>${escapeHtml(branch.name)}</option>`).join('')}</select></div><div class="field"><label for="pending-shift-${escapeHtml(emp.id)}">الوردية</label><select id="pending-shift-${escapeHtml(emp.id)}" class="p-shift-select"><option value="Morning" ${emp.shift_type==='Morning'?'selected':''}>صباحي</option><option value="Evening" ${emp.shift_type==='Evening'?'selected':''}>مسائي</option><option value="Both" ${emp.shift_type==='Both'?'selected':''}>كلاهما</option></select></div><label class="report-choice"><input type="checkbox" class="p-reports-check"> يستلم ملخص/تقرير فرعه</label><label class="report-choice identity-review"><input type="checkbox" class="p-identity-check"> أؤكد أنني تحققت من هوية المتقدم وأن البريد الإلكتروني المسجل يخصه عبر مصدر موثوق.</label><div class="button-row"><button class="approve-btn">قبول الطلب</button><button class="reject-btn">رفض الطلب</button></div><p class="message pending-msg" role="status" aria-live="polite"></p></div></article>`).join('');
   list.querySelectorAll('.approve-btn').forEach(button=>button.addEventListener('click',async()=>{
     const card=button.closest('[data-id]'),message=card.querySelector('.pending-msg'),employee=pending.find(row=>row.id===card.dataset.id);button.disabled=true;
     try{
       const rolePath=card.querySelector('.p-role-select').value,role=profileRoleFor(rolePath),branchId=card.querySelector('.p-branch-select').value||null,branch=branchesCache.find(item=>item.id===branchId),shiftType=card.querySelector('.p-shift-select').value,receives=card.querySelector('.p-reports-check').checked;
+      const registrationIdentityVerified=card.querySelector('.p-identity-check').checked;
+      if(!registrationIdentityVerified){message.textContent='قبل القبول، أكّد التحقق من هوية المتقدم وملكيته للبريد عبر مصدر موثوق.';message.className='message pending-msg text-error';button.disabled=false;return;}
       if(!role||role==='Owner')throw new Error('invalid_pending_role');
       if(isManagerRole(rolePath)&&!managerScopeAvailable)throw new Error('manager_scope_unavailable');
       if(isManagerRole(rolePath)&&(!branchId||!isOperationalBranch(branch)))throw new Error('manager_branch_required');
+      const updatePendingProfile=(nextRole,nextStatus)=>ZamAPI.updateManagedProfileFields({profileId:card.dataset.id,role:nextRole,branchId,shiftType:shiftType||'Morning',status:nextStatus,receivesBranchReports:receives,registrationIdentityVerified});
       if(isManagerRole(rolePath)){
-        const {error:stageError}=await zamClient.from('profiles').update({status:'active',role:'Barista',branch_id:branchId,shift_type:shiftType,receives_branch_reports:receives}).eq('id',card.dataset.id);if(stageError)throw stageError;
+        await updatePendingProfile('Barista','active');
         try{
           const managerType=rolePath==='BranchManager'?'branch':'branches';
           await ZamAPI.saveManagerReportScope(card.dataset.id,managerType,'selected',[branchId],false,false,false,false);
         }catch(scopeError){
-          const {error:rollbackError}=await zamClient.from('profiles').update({status:'pending',role:employee?.role||'Barista'}).eq('id',card.dataset.id);
-          if(rollbackError)throw new Error('manager_scope_rollback_failed');
+          try{await updatePendingProfile(employee?.role||'Barista','pending');}catch(rollbackError){console.error(rollbackError);throw new Error('manager_scope_rollback_failed');}
           throw scopeError;
         }
-        const {error:activateError}=await zamClient.from('profiles').update({role:'Manager'}).eq('id',card.dataset.id);
-        if(activateError){await zamClient.from('profiles').update({status:'pending',role:employee?.role||'Barista'}).eq('id',card.dataset.id);throw activateError;}
+        try{await updatePendingProfile('Manager','active');}
+        catch(activateError){try{await updatePendingProfile(employee?.role||'Barista','pending');}catch(rollbackError){console.error(rollbackError);throw new Error('manager_scope_rollback_failed');}throw activateError;}
       }else{
-        const {error}=await zamClient.from('profiles').update({status:'active',role,branch_id:branchId,shift_type:shiftType,receives_branch_reports:receives}).eq('id',card.dataset.id);if(error)throw error;
+        await updatePendingProfile(role,'active');
       }
       await loadStaff();
     }catch(error){
@@ -494,7 +512,7 @@ function renderPending(pending) {
       message.className='message pending-msg text-error';button.disabled=false;
     }
   }));
-  list.querySelectorAll('.reject-btn').forEach(button=>button.addEventListener('click',async()=>{if(!confirm('تأكيد رفض هذا الطلب؟'))return;const card=button.closest('[data-id]'),message=card.querySelector('.pending-msg');button.disabled=true;try{const {error}=await zamClient.from('profiles').update({status:'rejected'}).eq('id',card.dataset.id);if(error)throw error;await loadStaff();}catch(error){console.error(error);message.textContent='تعذّر رفض الطلب؛ حاول مجددًا.';message.className='message pending-msg text-error';button.disabled=false;}}));
+  list.querySelectorAll('.reject-btn').forEach(button=>button.addEventListener('click',async()=>{if(!confirm('تأكيد رفض هذا الطلب؟'))return;const card=button.closest('[data-id]'),message=card.querySelector('.pending-msg'),employee=pending.find(row=>row.id===card.dataset.id);button.disabled=true;try{await ZamAPI.updateManagedProfileFields({profileId:card.dataset.id,role:employee?.role||'Barista',branchId:employee?.branch_id||null,shiftType:employee?.shift_type||'Morning',status:'rejected',receivesBranchReports:employee?.receives_branch_reports??false});await loadStaff();}catch(error){console.error(error);message.textContent='تعذّر رفض الطلب؛ تحقق من حالة الحساب ثم حاول مجددًا.';message.className='message pending-msg text-error';button.disabled=false;}}));
 }
 async function loadStaff() {
  const list=document.getElementById('staff-list'),summary=document.getElementById('staff-summary'),scopeStatus=document.getElementById('manager-scope-status'); summary.textContent='جارٍ تحميل الحسابات والطلبات…';scopeStatus.hidden=true;
@@ -579,4 +597,3 @@ async function initializePermissionsPage(){
 initializePermissionsPage();
 </script>
 </body></html>
-

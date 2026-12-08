@@ -114,6 +114,7 @@
       ['إجمالي المبيعات', report.total_sales, money],
       ['عدد الطلبات', report.orders_count, valueText],
       ['متوسط الفاتورة', report.avg_ticket, money],
+      ['التقييمات الإيجابية المسجلة', report.positive_reviews, valueText],
     ];
     const metricsHtml = metrics.map(([label, value, formatter]) =>
       `<article class="detail-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(formatter(value))}</strong></article>`
@@ -121,7 +122,9 @@
     const headerIdentityHtml = [
       ['الفرع', branchName],
       ['التاريخ', report.report_date, reportDate],
+      ['وقت الإدخال', report.entry_time],
       ['الوردية', shiftLabel(report.shift_type)],
+      ['حالة الفريق', report.team_status],
       ['المشرف', report.supervisor_name],
     ].map(([label, value, formatter]) => `<span><b>${escapeHtml(label)}</b>${escapeHtml((formatter || valueText)(value))}</span>`).join('');
     const customHtml = customFields.length

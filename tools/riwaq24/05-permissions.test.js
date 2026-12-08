@@ -11,6 +11,7 @@ const sharedSource = fs.readFileSync(path.join(__dirname, '../../assets/supabase
 const migration = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261124153000_manager_branch_scope_type.sql'), 'utf8');
 const writeScopeMigration = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261124160000_manager_write_scope_guards.sql'), 'utf8');
 const readPermissionsMigration = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261123160000_manager_report_scopes_hardening.sql'), 'utf8');
+const profileSecurityMigration = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261208203000_profiles_passcode_privileges.sql'), 'utf8');
 
 test('inline scripts parse independently', () => {
   assert.ok(scripts.length >= 3);
@@ -42,10 +43,11 @@ test('permission keys and admin editor retain their established data contract', 
 
 test('staff-only mode uses a least-data directory and does not request admin permissions or passcodes', () => {
   assert.match(script, /isOwner\?ZamAPI\.getStaffForManagement\(\{signal:controller\.signal\}\):ZamAPI\.getStaffDirectory\(\{signal:controller\.signal\}\)/);
-  assert.match(sharedSource, /async getStaffDirectory\([\s\S]*?select\('id, full_name, email, employee_number, status, role, branch_id, shift_type, avatar_url, whatsapp_number, branches\(name\)'\)/);
-  assert.doesNotMatch(sharedSource.match(/async getStaffDirectory\([\s\S]*?\n    },/)[0], /passcode/);
+  const directoryMethod = sharedSource.match(/async getStaffDirectory\([\s\S]*?\n    \},/)[0];
+  assert.match(directoryMethod, /rpc\('get_staff_directory'\)/);
+  assert.doesNotMatch(directoryMethod, /\.from\('profiles'\)|passcode/);
   assert.match(script, /includePermissionStats:isOwner/);
-  const statsMethod = sharedSource.match(/async getStaffStats\([\s\S]*?\n    },/)[0];
+  const statsMethod = sharedSource.match(/async getStaffStats\([\s\S]*?\n    \},/)[0];
   assert.match(statsMethod, /includePermissionStats = false/);
   assert.match(statsMethod, /includePermissionStats \? zamClient\.from\('admin_permissions'\)/);
 });
@@ -60,7 +62,7 @@ test('staff-management tools are wired after authorization: directory, contact/p
   assert.match(script, /openStaffProfileModal\(button\.dataset\.profileId\)/);
   assert.match(script, /getStaffStats\(\{includePermissionStats:isOwner\}\)/);
   assert.match(script, /function exportFilteredStaffCSV\(\)/);
-  assert.match(script, /passcode_reset_requested=false/);
+  assert.match(script, /await ZamAPI\.changeManagedProfilePasscode\(employee\.id,passcode\)/);
 });
 
 test('CSV is filtered, excludes passcodes, quotes cells, and protects against formula injection', () => {
@@ -89,8 +91,10 @@ test('partial task-category saves keep previous assignments when adding a catego
 });
 
 test('owner account and employee editing preserve existing branch, shift, status, and reporting semantics', () => {
-  assert.match(script, /const profilePayload=\{role:profileRole,branch_id:branchId,shift_type:shiftType\}/);
-  assert.match(script, /receives_branch_reports:receives/);
+  assert.match(script, /updateManagedProfileFields\(\{profileId:employee\.id,role,branchId,shiftType,status:employee\.status,receivesBranchReports:employee\.receives_branch_reports\?\?false\}\)/);
+  assert.match(script, /receivesBranchReports:receives/);
+  const ownerRowSave = script.slice(script.indexOf('async function saveOwnerStaffRow'), script.indexOf('function renderPending'));
+  assert.doesNotMatch(ownerRowSave, /\.from\('profiles'\)\.update/);
   assert.match(script, /payload\.can_view_all_inventory=!!payload\.can_manage_inventory&&scopeMode==='all'/);
   assert.match(script, /payload\.inventory_branch_ids=payload\.can_manage_inventory&&scopeMode==='selected'\?selected:\[\]/);
   assert.match(script, /selected\.length\)/);
@@ -100,10 +104,19 @@ test('owner account and employee editing preserve existing branch, shift, status
 test('registration review requests remain on the permissions page and Manager activation stages an explicit deny-by-default scope', () => {
   assert.match(source, /id="pending-section"[^>]*data-owner-only hidden/);
   assert.match(script, /const managerType=rolePath==='BranchManager'\?'branch':'branches'/);
-  assert.match(script, /status:'active',role:'Barista',branch_id:branchId/);
+  assert.match(source, /class="report-choice identity-review"[\s\S]*class="p-identity-check"/);
+  assert.match(script, /const registrationIdentityVerified=card\.querySelector\('\.p-identity-check'\)\.checked/);
+  assert.match(script, /if\(!registrationIdentityVerified\)\{[\s\S]*?button\.disabled=false;return;\}/);
+  assert.match(script, /updatePendingProfile=\(nextRole,nextStatus\)=>ZamAPI\.updateManagedProfileFields[\s\S]*?registrationIdentityVerified/);
+  assert.match(sharedSource, /p_confirm_registration_identity: registrationIdentityVerified/);
+  assert.match(script, /await updatePendingProfile\('Barista','active'\)/);
   assert.match(script, /saveManagerReportScope\(card\.dataset\.id,managerType,'selected',\[branchId\],false,false,false,false\)/);
-  assert.match(script, /status:'pending',role:employee\?\.role\|\|'Barista'/);
+  assert.match(script, /await updatePendingProfile\('Manager','active'\)/);
+  assert.match(script, /await updatePendingProfile\(employee\?\.role\|\|'Barista','pending'\)/);
   assert.match(script, /لم يُفعّل الحساب كمدير/);
+  assert.match(profileSecurityMigration, /p_confirm_registration_identity boolean DEFAULT false/);
+  assert.match(profileSecurityMigration, /v_target_status = 'pending' AND p_status = 'active'[\s\S]*?p_confirm_registration_identity IS NOT TRUE/);
+  assert.match(profileSecurityMigration, /registration_identity_reviewed_by = CASE[\s\S]*?THEN v_actor_id/);
 });
 
 test('Manager and Branch Manager remain distinct UI paths over profile role Manager', () => {
@@ -117,7 +130,7 @@ test('Manager and Branch Manager remain distinct UI paths over profile role Mana
 });
 
 test('Manager path is prepared before role activation, read grants start off, and branch moves never temporarily widen access', () => {
-  assert.match(script, /await saveScope\(managerType,scopeMode,scopeBranchIds,noReadFlags\);[\s\S]*?update\(\{role:'Manager'\}\)/);
+  assert.match(script, /await updateProfileFields\(employee\.role\);profileFieldsSaved=true;[\s\S]*?await saveScope\(managerType,scopeMode,scopeBranchIds,noReadFlags\);[\s\S]*?await updateProfileFields\('Manager'\);profileFieldsFinalized=true;/);
   assert.match(script, /const broadToBranchMove=branchManagerMove&&oldScope\?\.manager_type==='branches'/);
   assert.match(script, /await saveScope\('branches','selected',\[branchId\],noReadFlags\)/);
   assert.match(script, /scopeMustFollowProfile=needsScopeWrite&&isExistingManager&&managerType==='branch'&&branchId!==employee\.branch_id&&!broadToBranchMove/);
@@ -165,6 +178,32 @@ test('all editable passcode forms enforce the same 4–20 character boundary', (
   assert.match(script, /if\(!isValidEditablePasscode\(passcode\)\)/);
   assert.match(script, /if \(!isValidEditablePasscode\(pass\)\)/);
   assert.match(script, /if\(isOwner&&!isValidEditablePasscode\(passcode\)\)/);
+});
+
+test('profile passcodes are excluded from reads and sessions and changed only through authorized RPCs', () => {
+  assert.match(sharedSource, /const safeProfile = \{ \.\.\.profile \};[\s\S]*?delete safeProfile\.passcode/);
+  assert.match(sharedSource, /Object\.prototype\.hasOwnProperty\.call\(profile, 'passcode'\)[\s\S]*?delete profile\.passcode/);
+  const managementLookup = sharedSource.match(/async getStaffForManagement\([\s\S]*?\n    \},/)[0];
+  assert.match(managementLookup, /rpc\('owner_get_staff_profiles'\)/);
+  assert.doesNotMatch(managementLookup, /\.from\('profiles'\)|\.select\(/);
+  assert.match(sharedSource, /async changeManagedProfilePasscode\(profileId, passcode\)[\s\S]*?rpc\('admin_change_profile_passcode'/);
+  assert.match(sharedSource, /async updateManagedProfileFields\([\s\S]*?rpc\('admin_update_profile_fields'/);
+  assert.match(source, /class="passcode-input"[^>]*value=""/);
+  assert.doesNotMatch(script, /emp\.passcode\b/);
+  assert.match(profileSecurityMigration, /REVOKE ALL PRIVILEGES ON TABLE public\.profiles FROM PUBLIC, anon, authenticated/);
+  assert.match(profileSecurityMigration, /DROP POLICY IF EXISTS "allow all profiles" ON public\.profiles/);
+  assert.match(profileSecurityMigration, /CREATE POLICY profiles_self_select ON public\.profiles[\s\S]*?id = \(SELECT auth\.uid\(\)\)/);
+  assert.match(profileSecurityMigration, /CREATE POLICY profiles_self_update ON public\.profiles[\s\S]*?id = \(SELECT auth\.uid\(\)\)/);
+  assert.match(profileSecurityMigration, /TO authenticated, zam_daily_summary_reader/);
+  const selectGrant = profileSecurityMigration.match(/GRANT SELECT \(([\s\S]*?)\) ON TABLE public\.profiles TO authenticated/)[1];
+  const updateGrant = profileSecurityMigration.match(/GRANT UPDATE \(([\s\S]*?)\) ON TABLE public\.profiles TO authenticated/)[1];
+  assert.doesNotMatch(selectGrant, /passcode|last_login_at|passcode_reset_requested/);
+  assert.doesNotMatch(updateGrant, /role|status|branch_id|passcode|last_login_at/);
+  const columnGrants = [...profileSecurityMigration.matchAll(/GRANT (?:SELECT|UPDATE) \(([^)]*)\)/g)];
+  assert.ok(columnGrants.length >= 2);
+  assert.equal(columnGrants.some(([, columns]) => columns.split(',').map(column => column.trim()).includes('passcode')), false);
+  assert.match(profileSecurityMigration, /v_actor_role <> 'Owner' OR v_actor_status <> 'active'/);
+  assert.match(profileSecurityMigration, /Only an active profile may change its own passcode/);
 });
 
 test('Manager write guards restrict report and visit writes to explicit operational branch scope', () => {

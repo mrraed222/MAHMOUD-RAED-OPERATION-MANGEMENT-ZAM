@@ -83,7 +83,9 @@ Deno.serve(async (req: Request) => {
     })
     if (linkErr) throw linkErr
 
-    await supabaseAdmin.from('profiles').update({ last_sign_in_at: new Date().toISOString() }).eq('id', profile.id)
+    const { error: lastLoginError } = await supabaseAdmin.from('profiles')
+      .update({ last_login_at: new Date().toISOString() }).eq('id', profile.id)
+    if (lastLoginError) console.error('last_login_at update failed:', lastLoginError)
 
     return new Response(JSON.stringify({ token_hash: linkData.properties.hashed_token, profile }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

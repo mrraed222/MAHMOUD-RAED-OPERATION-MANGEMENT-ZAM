@@ -22,8 +22,7 @@ test('branch detail keeps the original read APIs, fields, filters and lifecycle 
     'ZamAPI.getTemplates(null,null,branchId)',
     "from('daily_reports').select('total_sales')",
     "eq('branch_id',branchId).eq('report_date',date)",
-    "from('profiles').select('id, full_name')",
-    "select('id, full_name').in('id',executorIds)",
+    'ZamAPI.getBranchStaffDirectory(branchId,executorIds)',
     "r.status==='Flagged'",
     'log.photo_url',
     'log.notes'

@@ -15,7 +15,7 @@
         }
     }catch(_e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../assets/supabase-config.js?v=20261124203300"></script>
+<script src="../assets/supabase-config.js?v=20261208204000"></script>
 <script>
   const currentUser = ZamSession.requireAuth('../index.html');
 </script>
@@ -88,7 +88,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   <section aria-labelledby="p-name" class="profile-card profile-identity bg-surface-container-lowest border border-outline-variant rounded-xl p-lg flex items-center gap-md mb-lg">
     <div class="relative shrink-0">
       <img id="avatar-img" alt="صورة شخصية" class="w-20 h-20 rounded-full object-cover border-4 border-surface-container bg-surface-container" src=""/>
-      <button id="change-avatar-btn" type="button" aria-label="تغيير الصورة الشخصية" title="تغيير الصورة الشخصية" class="absolute bottom-0 left-0 min-w-10 min-h-10 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-lg hover:bg-primary-container transition-colors">
+      <button id="change-avatar-btn" type="button" aria-label="تغيير الصورة الشخصية" title="تغيير الصورة الشخصية" class="absolute bottom-0 left-0 min-w-11 min-h-11 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-lg hover:bg-primary-container transition-colors">
         <span class="material-symbols-outlined text-[18px]">photo_camera</span>
       </button>
       <input type="file" id="avatar-input" accept="image/*" class="hidden"/>
@@ -121,7 +121,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       <div class="min-w-28 text-start" aria-live="polite" aria-atomic="true">
         <p class="text-2xl font-bold text-primary" id="p-completion-count" role="status">جارٍ تحميل السجلات…</p>
         <p class="text-[12px] text-on-surface-variant">سجل تنفيذ</p>
-        <button id="retry-performance-btn" type="button" class="hidden mt-2 underline text-primary min-h-10" aria-label="إعادة تحميل مؤشر الأداء">إعادة المحاولة</button>
+        <button id="retry-performance-btn" type="button" class="hidden mt-2 underline text-primary min-h-11" aria-label="إعادة تحميل مؤشر الأداء">إعادة المحاولة</button>
       </div>
     </div>
   </section>
@@ -237,7 +237,7 @@ async function loadMyReports() {
         list.setAttribute('aria-busy', 'false');
     } catch (err) {
         console.error(err);
-        list.innerHTML = '<div class="p-md flex flex-wrap items-center gap-3"><p class="text-error text-body-sm" role="alert">تعذّر تحميل التقارير.</p><button type="button" class="underline text-primary min-h-10" onclick="loadMyReports()">إعادة المحاولة</button></div>';
+        list.innerHTML = '<div class="p-md flex flex-wrap items-center gap-3"><p class="text-error text-body-sm" role="alert">تعذّر تحميل التقارير.</p><button type="button" class="underline text-primary min-h-11" onclick="loadMyReports()">إعادة المحاولة</button></div>';
         list.setAttribute('aria-busy', 'false');
     }
 }
