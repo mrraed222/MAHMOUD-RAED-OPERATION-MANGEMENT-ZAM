@@ -1,5 +1,6 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { validateRegistrationPayload } from './validation.mjs'
+import { duplicateRegistrationResponse, logSafeCleanupError, persistPendingProfile } from './profile-persistence.mjs'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -12,6 +13,10 @@ function jsonResponse(body: unknown, status = 200) {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   })
+}
+
+function isMissingPasscodeRpc(error: { code?: string } | null) {
+  return error?.code === 'PGRST202' || error?.code === '42883'
 }
 
 Deno.serve(async (req: Request) => {
@@ -44,10 +49,21 @@ Deno.serve(async (req: Request) => {
       if (!branch) return jsonResponse({ error: 'الفرع المحدد غير موجود.' }, 400)
     }
 
-    const { data: existingPasscode, error: passcodeLookupError } = await supabaseAdmin
-      .from('profiles').select('id').eq('passcode', passcode).maybeSingle()
-    if (passcodeLookupError) throw passcodeLookupError
-    if (existingPasscode) return jsonResponse({ error: 'رمز المرور مستخدم بالفعل، اختر رمزًا مختلفًا.' }, 409)
+    // The database RPC calculates the keyed, deterministic fingerprint. Only the
+    // temporary legacy branch below reads the old plaintext column before cutover.
+    const { data: codeExists, error: passcodeLookupError } = await supabaseAdmin
+      .rpc('profiles_passcode_exists', { p_passcode: passcode })
+    const legacyProfileSchema = isMissingPasscodeRpc(passcodeLookupError)
+    if (passcodeLookupError && !legacyProfileSchema) throw passcodeLookupError
+
+    let duplicatePasscode = codeExists === true
+    if (legacyProfileSchema) {
+      const { data: existingPasscode, error: legacyPasscodeLookupError } = await supabaseAdmin
+        .from('profiles').select('id').eq('passcode', passcode).maybeSingle()
+      if (legacyPasscodeLookupError) throw legacyPasscodeLookupError
+      duplicatePasscode = Boolean(existingPasscode)
+    }
+    if (duplicatePasscode) return jsonResponse({ error: 'رمز المرور مستخدم بالفعل، اختر رمزًا مختلفًا.' }, 409)
 
     const { data: existingEmail, error: emailLookupError } = await supabaseAdmin
       .from('profiles').select('id').eq('email', email).maybeSingle()
@@ -72,31 +88,26 @@ Deno.serve(async (req: Request) => {
     const authUserId = authResult.user?.id
     if (!authUserId) throw new Error('Auth user id was not returned')
 
-    const { data: newProfile, error: insertError } = await supabaseAdmin
-      .from('profiles')
-      .insert([{
-        id: authUserId,
-        full_name,
-        employee_number,
-        email,
-        whatsapp_number,
-        passcode,
-        role,
-        branch_id,
-        avatar_url,
-        status: 'pending',
-      }])
-      .select('id, full_name, email, role, branch_id, employee_number, status, whatsapp_number, avatar_url, receives_branch_reports, shift_type, created_at')
-      .single()
-
-    if (insertError) {
-      const { error: cleanupError } = await supabaseAdmin.auth.admin.deleteUser(authUserId)
-      if (cleanupError) console.error('register-employee Auth cleanup failed:', cleanupError.code || 'unknown')
-      throw insertError
+    let newProfile: unknown
+    try {
+      newProfile = await persistPendingProfile({
+        supabaseAdmin,
+        authUserId,
+        legacyProfileSchema,
+        profile: { full_name, employee_number, email, whatsapp_number, passcode, role, branch_id, avatar_url },
+        onCleanupError: logSafeCleanupError,
+      })
+    } catch (profileError) {
+      const duplicateResponse = duplicateRegistrationResponse(profileError)
+      if (duplicateResponse) {
+        return jsonResponse({ error: duplicateResponse.error }, duplicateResponse.status)
+      }
+      throw profileError
     }
 
     return jsonResponse({ profile: newProfile })
   } catch {
+    // Never log request bodies, passcodes, hashes, or raw database errors.
     console.error('register-employee request failed')
     return jsonResponse({ error: 'حدث خطأ أثناء التسجيل، حاول مرة أخرى.' }, 500)
   }

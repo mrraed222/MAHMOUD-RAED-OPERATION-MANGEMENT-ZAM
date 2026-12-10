@@ -61,12 +61,21 @@ test('optional branch, WhatsApp and avatar default safely; absent role defaults 
   assert.equal(result.value.avatar_url, null);
 });
 
-test('Edge Function explicitly keeps registration pending and checks duplicate-query failures', async () => {
+test('Edge Function keeps registration pending, checks hashed-code RPCs, and cleans up failed Auth creation', async () => {
   const source = await readFile(new URL('../supabase/functions/register-employee/index.ts', import.meta.url), 'utf8');
-  assert.match(source, /status:\s*'pending'/);
-  assert.match(source, /if\s*\(passcodeLookupError\)\s*throw passcodeLookupError/);
+  const persistence = await readFile(new URL('../supabase/functions/register-employee/profile-persistence.mjs', import.meta.url), 'utf8');
+  assert.match(source, /persistPendingProfile/);
+  assert.match(source, /onCleanupError:\s*logSafeCleanupError/);
+  assert.match(persistence, /status:\s*'pending'/);
+  assert.match(source, /rpc\('profiles_passcode_exists'/);
+  assert.match(source, /if\s*\(passcodeLookupError\s*&&\s*!legacyProfileSchema\)\s*throw passcodeLookupError/);
+  assert.match(persistence, /rpc\('register_pending_profile'/);
+  assert.match(source, /isMissingPasscodeRpc/);
   assert.match(source, /if\s*\(emailLookupError\)\s*throw emailLookupError/);
   assert.match(source, /if\s*\(numberLookupError\)\s*throw numberLookupError/);
-  assert.match(source, /deleteUser\(authUserId\)/);
+  assert.match(persistence, /deleteUser\(authUserId\)/);
+  assert.match(persistence, /export function logSafeCleanupError/);
+  assert.match(source, /duplicateRegistrationResponse/);
   assert.doesNotMatch(source, /console\.error\(err\)/);
+  assert.match(source, /Never log request bodies, passcodes, hashes/);
 });

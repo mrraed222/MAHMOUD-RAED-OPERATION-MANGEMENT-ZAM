@@ -22,7 +22,9 @@ export function validateRegistrationPayload(body) {
   const employeeNumber = typeof body.employee_number === 'string' || typeof body.employee_number === 'number'
     ? String(body.employee_number).trim()
     : '';
-  if (!employeeNumber || employeeNumber.length > 32) return { error: 'الرقم الوظيفي مطلوب ويجب ألا يتجاوز 32 خانة.' };
+  if (!employeeNumber || employeeNumber.length > 32 || /[\u0000-\u001f\u007f]/.test(employeeNumber)) {
+    return { error: 'الرقم الوظيفي مطلوب ويجب ألا يتجاوز 32 خانة.' };
+  }
 
   const whatsappNumber = body.whatsapp_number == null || body.whatsapp_number === ''
     ? null

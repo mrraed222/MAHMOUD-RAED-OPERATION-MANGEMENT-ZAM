@@ -836,14 +836,14 @@ window.zamEnableModalFocus = function(dialog, trigger) {
 };
 
 const ZamAPI = {
-    // تسجيل الدخول برمز المرور عبر Edge Function
-    async login(passcode) {
+    // تسجيل الدخول برقم الموظف ورمز المرور عبر Edge Function
+    async login(employeeNumber, passcode, turnstileToken) {
         const { data, error } = await zamClient.functions.invoke('login-with-passcode', {
-            body: { passcode }
+            body: { employee_number: employeeNumber, passcode, turnstile_token: turnstileToken }
         });
 
         if (error) {
-            let msg = 'رمز المرور غير صحيح';
+            let msg = 'رقم الموظف أو رمز المرور غير صحيح، أو تعذر الدخول مؤقتًا';
             try {
                 const ctx = await error.context?.json?.();
                 if (ctx?.error) msg = ctx.error;

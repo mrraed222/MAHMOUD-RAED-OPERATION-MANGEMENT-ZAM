@@ -3,7 +3,9 @@
 -- نسخة محدّثة — فرع codex/operations-wiring
 -- يضيف: جدول employee_task_categories لإسناد فئات مهام متعددة
 --        لكل موظف (البار + المطبخ + الصالة + مشرف) بشكل نظيف.
--- نفّذ هذا الملف بالكامل في Supabase -> SQL Editor
+-- LEGACY BOOTSTRAP ONLY: this file stores profiles.passcode as plaintext and
+-- includes a fixed demo code. Do not use it for a live/current deployment.
+-- تعليمات التنفيذ الأصلية متقاعدة؛ لا تنفّذ هذا الملف مباشرة.
 -- ============================================================
 
 create extension if not exists "uuid-ossp";
