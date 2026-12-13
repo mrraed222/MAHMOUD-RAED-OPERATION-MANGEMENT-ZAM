@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../../branch-visits-history/index.html'), 'utf8');
+const shared = fs.readFileSync(path.join(__dirname, '../../assets/supabase-config.js'), 'utf8');
 
 test('branch visit history retains route authentication, permission guards and bounded read contracts', () => {
   assert.match(html, /ZamSession\.requireAuth\('\.\.\/index\.html'\)/);
@@ -24,6 +25,16 @@ test('visit history keeps its Riwaq header readable, uses the shared dark-green 
   assert.doesNotMatch(html, /notif-bell-slot|إشعارات/);
 });
 
+test('visit history keeps its Arabic page title and ZAM Operation branding', () => {
+  assert.match(html, /<title>سجل زيارات الفروع \| ZAM Operation<\/title>/);
+  assert.match(html, /<p class="text-sm opacity-80">ZAM Operation<\/p>/);
+  assert.doesNotMatch(html, /Operations Expert/);
+});
+test('shared branch-visits navigation excludes Waiter, Barista and Kitchen', () => {
+  const visitItem = shared.match(/\{ key: 'branch-visits',[^\n]+\}/)?.[0];
+  assert.ok(visitItem);
+  for (const role of ["'Waiter'", "'Barista'", "'Kitchen'"]) assert.doesNotMatch(visitItem, new RegExp(role));
+});
 test('filters, retry, search, print and visit actions remain reachable', () => {
   for (const id of ['from', 'to', 'branch', 'search', 'apply', 'reload', 'clearFilters', 'print']) assert.match(html, new RegExp(`id="${id}"`));
   for (const action of ['requestVisitPdf', 'printVisit', 'openMailDialog', 'openActionReview', 'changeQualityStatus']) assert.ok(html.includes(action));

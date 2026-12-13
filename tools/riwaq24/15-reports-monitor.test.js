@@ -18,10 +18,12 @@ function createMonitorHarness({
   legacySummaryResponse = { data: [], error: null },
   deferredBranches,
   deferredRangeSummary,
+  staffDirectoryResponses = {},
 } = {}) {
   const elements = new Map();
   const rpcCalls = [];
   const permissionsChecked = [];
+  const staffDirectoryCalls = [];
   let branchLoads = 0;
   const getElementById = id => {
     if (!elements.has(id)) {
@@ -59,6 +61,10 @@ function createMonitorHarness({
         if (deferredBranches) return deferredBranches.promise;
         return branches;
       },
+      async getBranchStaffDirectory(branchId) {
+        staffDirectoryCalls.push(String(branchId));
+        return staffDirectoryResponses[String(branchId)] || [];
+      },
     },
     zamClient: {
       async rpc(name, args) {
@@ -84,6 +90,7 @@ function createMonitorHarness({
     elements,
     rpcCalls,
     permissionsChecked,
+    staffDirectoryCalls,
     get branchLoads() { return branchLoads; },
     start: () => vm.runInContext('initializeMonitor()', context),
   };
@@ -285,6 +292,65 @@ test('date, refresh and sorting are actionable with accessible responsive output
   assert.match(source, /aria-live="polite"/);
   assert.match(source, /id="monitor-mobile"/);
   assert.match(source, /escapeHtml\(x\.branch\.name\)/);
+});
+
+
+test('monthly supervisor roster is shift-aware and does not affect aggregated report totals', async () => {
+  const activeDate = '2026-11-23';
+  const harness = createMonitorHarness({
+    role: 'Owner',
+    branches: [
+      { id: 'branch-1', name: 'فرع النخيل', isOperational: day => day === activeDate },
+      { id: 'branch-2', name: 'فرع البحر', isOperational: day => day === activeDate },
+      { id: 'planned-branch', name: 'فرع مخطط', isOperational: false },
+    ],
+    rangeSummaryResponse: { data: [
+      { branch_id: 'branch-1', report_date: activeDate, shift_type: 'Morning', supervisor_name: 'اسم التقرير الأول' },
+      { branch_id: 'branch-1', report_date: activeDate, shift_type: 'Morning', supervisor_name: 'اسم التقرير الثاني' },
+      { branch_id: 'branch-2', report_date: activeDate, shift_type: 'Evening', supervisor_name: 'اسم التقرير الثالث' },
+    ], error: null },
+    staffDirectoryResponses: {
+      'branch-1': [
+        { id: 'morning-1', full_name: 'أحمد صباح', role: 'Supervisor', shift_type: 'Morning', status: 'active' },
+        { id: 'evening-1', full_name: 'خالد مساء', role: 'Supervisor', shift_type: 'Evening', status: 'active' },
+        { id: 'both-1', full_name: 'سارة مشتركة', role: 'Supervisor', shift_type: 'Both', status: 'active' },
+        { id: 'inactive-1', full_name: 'مشرف موقوف', role: 'Supervisor', shift_type: 'Morning', status: 'inactive' },
+        { id: 'staff-1', full_name: 'موظف غير مشرف', role: 'Waiter', shift_type: 'Morning', status: 'active' },
+      ],
+      'branch-2': [
+        { id: 'pending-1', full_name: 'مشرف معلق', role: 'Supervisor', shift_type: 'Morning', status: 'pending' },
+      ],
+    },
+  });
+
+  await harness.start();
+
+  assert.deepEqual(harness.staffDirectoryCalls, ['branch-1', 'branch-2']);
+  const roster = harness.elements.get('supervisor-tbody').innerHTML;
+  assert.match(roster, /أحمد صباح/);
+  assert.match(roster, /خالد مساء/);
+  assert.match(roster, /سارة مشتركة/);
+  assert.match(roster, /0.*لا يوجد مشرف مسجل/);
+  assert.doesNotMatch(roster, /مشرف موقوف|موظف غير مشرف|مشرف معلق|فرع مخطط/);
+  assert.equal(harness.elements.get('m-expected').textContent, (4).toLocaleString('ar-SA'));
+  assert.equal(harness.elements.get('m-actual').textContent, (2).toLocaleString('ar-SA'));
+  assert.equal(harness.elements.get('m-missing').textContent, (2).toLocaleString('ar-SA'));
+});
+
+test('monitor removes redundant help copy and renders high-contrast table headers', () => {
+  assert.doesNotMatch(source, /تابع التقارير المتوقع استلامها/);
+  assert.doesNotMatch(source, /عدد الفروع المسجلة مرجع للنطاق فقط/);
+  assert.doesNotMatch(source, /لم يُسجّل.*لا تعني التأخر/);
+  assert.match(source, /\.rm-table thead th\{background:#16392f;color:#fff/);
+  assert.match(source, /id="monthly-supervisors-title"/);
+  assert.match(source, /id="supervisor-mobile"/);
+});
+
+test('branch visit navigation excludes Waiter, Barista and Kitchen only', () => {
+  const visitItem = shared.match(/\{ key: 'branch-visits',[^\n]+\}/)?.[0];
+  assert.ok(visitItem, 'shared navigation must define the branch-visits item');
+  assert.match(visitItem, /'Owner'.*'Supervisor'.*'Quality'/);
+  for (const role of ["'Waiter'", "'Barista'", "'Kitchen'"]) assert.doesNotMatch(visitItem, new RegExp(role));
 });
 
 test('only the main dashboard is marked as the page allowed to mount the notification bell', () => {

@@ -44,6 +44,11 @@ test('new-visit header wraps without overlap and omits the notification control'
   assert.doesNotMatch(source, /notif-bell-slot|إشعارات/);
 });
 
+test('new visit page keeps its Arabic page title and ZAM Operation branding', () => {
+  assert.match(source, /<title>تسجيل زيارة جديدة \| ZAM Operation<\/title>/);
+  assert.match(source, /<p class="opacity-75">ZAM Operation<\/p>/);
+  assert.doesNotMatch(source, /Operations Expert/);
+});
 test('visit page retains separate assignment and assessment actions and responsive task layout', () => {
   assert.match(source, /id="assignmentForm"/);
   assert.match(source, /id="useAssignment"/);

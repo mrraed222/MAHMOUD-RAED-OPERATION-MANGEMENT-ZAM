@@ -118,7 +118,7 @@ const ZAM_NAV_ITEMS = [
     { key: 'reports-monitor', label: 'متابعة التقارير', icon: 'fact_check', href: 'reports-monitor/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: 'can_view_all_reports', managerPerm: 'can_view_daily_checklist_summary' },
     { key: 'analytics', label: 'داشبورد التحليلات', icon: 'insights', href: 'analytics/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: 'can_view_all_reports', managerPerm: 'can_view_analytics' },
     { key: 'weekly-report', label: 'التقرير الأسبوعي', icon: 'summarize', href: 'weekly-report/index.html', roles: ['Owner'], perm: null },
-    { key: 'branch-visits', label: 'زيارات الفروع والتكليفات', icon: 'fact_check', href: 'branch-visits-new/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor', 'Quality', 'Quality Manager', 'Barista', 'Kitchen', 'Waiter'], perm: null },
+    { key: 'branch-visits', label: 'زيارات الفروع والتكليفات', icon: 'fact_check', href: 'branch-visits-new/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor', 'Quality', 'Quality Manager'], perm: null },
     { key: 'automation-settings', label: 'إعدادات الأتمتة', icon: 'settings', href: 'automation-settings/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: 'can_manage_automations' },
     { key: 'permissions', label: 'الأذونات وإدارة الطاقم', icon: 'admin_panel_settings', href: 'permissions/index.html', roles: ['Owner', 'Admin', 'Supervisor', 'Manager', 'Quality', 'Quality Manager'], perm: 'can_manage_staff' },
     { key: 'employee-profile', label: 'الملف الشخصي', icon: 'person', href: 'employee-profile/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor', 'Barista', 'Kitchen', 'Waiter'], perm: null },

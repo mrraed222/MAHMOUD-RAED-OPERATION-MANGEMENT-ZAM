@@ -199,6 +199,9 @@ body.zam-page > header .shift-btn:not(.bg-primary) { background: #f5faf6; }
   .task-overview > div { align-items: stretch !important; }
   .task-overview > div > div:last-child { flex-basis: auto; width: 100%; min-height: 64px; }
 }
+  body.zam-page main > div { width:100%; max-width:none; padding:clamp(18px, 2.5vw, 36px) clamp(14px, 2.5vw, 32px) 40px; }
+  .task-instructions { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; }
+  @media(max-width:767px) { body.zam-page main > div { padding:18px 14px 30px; } }
 </style>
 </head>
 <body class="zam-page bg-background text-on-surface overflow-x-hidden">
@@ -693,6 +696,11 @@ async function loadMyChecklist() {
             const day = Number(task.day_of_week);
             return Number.isInteger(day) && day >= 0 && day <= 6 ? [day] : [];
         };
+        function renderTaskInstructions(task) {
+            const instructions = String(task?.instructions || '').trim();
+            return instructions ? `<p class="task-instructions mt-xs text-body-sm text-on-surface-variant">${checklistEsc(instructions)}</p>` : '';
+        }
+
         function renderRestroomParent(task) {
             const statusStyle = {
                 upcoming: 'bg-surface-container text-on-surface-variant',
@@ -750,6 +758,7 @@ async function loadMyChecklist() {
             return `<article class="rounded-xl border border-primary/30 bg-primary-fixed/10 p-md">
               <div class="mb-sm flex flex-wrap items-start justify-between gap-sm">
                 <div><h4 class="font-bold text-on-surface text-body-lg">${checklistEsc(task.task_title)}</h4>
+                ${renderTaskInstructions(task)}
                 <p class="mt-xs text-body-sm text-on-surface-variant">10 مواعيد للوردية · كل موعد بسجل مستقل ومهلة 20 دقيقة</p></div>
                 <span class="rounded-full bg-primary-container px-sm py-xs text-[11px] font-bold text-on-primary">${currentShift === 'Morning' ? '06:00–15:00' : '16:00–01:00'} الرياض</span>
               </div>
@@ -762,6 +771,7 @@ async function loadMyChecklist() {
             const log = logsByTemplate[t.id];
             const completed = !!log;
             const taskId = checklistEsc(t.id);
+            const instructionMarkup = renderTaskInstructions(t);
             const frequencyLabel = { daily: 'يومي', hourly: 'كل ساعة', weekly: 'أسبوعي', monthly: 'شهري' }[t.frequency || 'daily'];
             const weeklyDay = t.frequency === 'weekly' && getWeeklyDays(t).length
                 ? ` · ${getWeeklyDays(t).map(day => checklistWeekDays[day]).join('، ')}` : '';
@@ -772,6 +782,7 @@ async function loadMyChecklist() {
                         <input type="checkbox" class="w-6 h-6 rounded border-outline text-primary focus:ring-primary task-checkbox" id="task-${taskId}" aria-labelledby="task-title-${taskId}" data-id="${taskId}" ${completed ? 'checked disabled' : ''}/>
                         <div class="flex-1">
                             <h4 id="task-title-${taskId}" class="font-body-lg font-bold text-on-surface leading-6 ${completed ? 'line-through opacity-60' : ''}">${checklistEsc(t.task_title)}</h4>
+                            ${instructionMarkup}
                             <div class="mt-xs flex flex-wrap items-center gap-xs">
                               <span class="rounded-full bg-secondary-container px-sm py-[2px] text-[11px] font-bold text-on-secondary-container">${frequencyLabel}${weeklyDay}</span>
                               ${t.target_time ? `<span class="rounded-full bg-warning-container px-sm py-[2px] text-[11px] font-bold text-on-warning">موعد ${checklistEsc(String(t.target_time).slice(0, 5))}</span>` : ''}

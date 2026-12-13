@@ -30,6 +30,15 @@ test('existing auth, role, shift, branch, evidence, restroom and email contracts
   assert.match(source, /مهلة 20 دقيقة/);
 });
 
+test('employee task cards show owner-authored instructions safely and use available responsive width', () => {
+  assert.match(source, /function renderTaskInstructions\(task\)/);
+  assert.match(source, /const instructions = String\(task\?\.instructions \|\| ''\)\.trim\(\)/);
+  assert.match(source, /renderTaskInstructions\(task\)/);
+  assert.match(source, /const instructionMarkup = renderTaskInstructions\(t\)/);
+  assert.match(source, /task-instructions[^\n]*checklistEsc\(instructions\)/);
+  assert.match(source, /task-instructions \{ white-space:pre-wrap; overflow-wrap:anywhere/);
+  assert.match(source, /body\.zam-page main > div \{ width:100%; max-width:none/);
+});
 test('shift controls, retry and recurring refresh remain functional', () => {
   assert.match(source, /btn\.addEventListener\('click', \(\) =>/);
   assert.match(source, /addEventListener\("click", loadMyChecklist\)/);
