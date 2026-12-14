@@ -1,0 +1,60 @@
+/* Riwaq primary-header skin. Loaded only by pages that opt in with this class. */
+html body .riwaq-page-header,
+html body.zam-page .riwaq-page-header {
+  box-sizing: border-box;
+  background: var(--riwaq-sidebar, #16392f) !important;
+  color: #f4f6f2 !important;
+  border-color: var(--riwaq-sidebar-active, #285849) !important;
+  border-block-end: 3px solid var(--riwaq-accent, #bd8150) !important;
+  box-shadow: 0 5px 20px rgba(22, 57, 47, .16) !important;
+}
+
+html body .riwaq-page-header :is(h1, h2, h3, .text-primary, .text-on-surface, .text-on-background),
+html body.zam-page .riwaq-page-header :is(h1, h2, h3, .text-primary, .text-on-surface, .text-on-background) {
+  color: #f4f6f2 !important;
+}
+
+html body .riwaq-page-header :is(p, .text-on-surface-variant, .text-body-sm, .text-sm, .text-xs, .text-secondary),
+html body.zam-page .riwaq-page-header :is(p, .text-on-surface-variant, .text-body-sm, .text-sm, .text-xs, .text-secondary) {
+  color: rgba(244, 246, 242, .84) !important;
+}
+
+html body .riwaq-page-header a:not([class*='bg-']),
+html body.zam-page .riwaq-page-header a:not([class*='bg-']) {
+  color: #f4f6f2 !important;
+}
+
+html body .riwaq-page-header a:not([class*='bg-']):hover,
+html body.zam-page .riwaq-page-header a:not([class*='bg-']):hover {
+  color: #fff !important;
+}
+
+html body .riwaq-page-header :is(img[src*='zam-logo'], img[alt*='شعار ZAM'], img[alt='شعار زام'], img[alt='ZAM'], img[alt='زام']),
+html body.zam-page .riwaq-page-header :is(img[src*='zam-logo'], img[alt*='شعار ZAM'], img[alt='شعار زام'], img[alt='ZAM'], img[alt='زام']) {
+  border-radius: 8px;
+  background-color: #fff;
+  object-fit: contain;
+}
+
+html body .riwaq-page-header .zam-header-account,
+html body.zam-page .riwaq-page-header .zam-header-account {
+  border-color: var(--riwaq-line, #e3e9e3) !important;
+  background: #fff !important;
+  color: var(--riwaq-ink, #20312b) !important;
+}
+
+html body .riwaq-page-header .zam-header-employee-role,
+html body.zam-page .riwaq-page-header .zam-header-employee-role {
+  color: var(--riwaq-muted, #697871) !important;
+}
+
+html body .riwaq-page-header .zam-sidebar-toggle,
+html body.zam-page .riwaq-page-header .zam-sidebar-toggle {
+  border-color: var(--riwaq-line, #e3e9e3) !important;
+  background: #fff !important;
+  color: var(--riwaq-ink, #20312b) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body .riwaq-page-header { scroll-behavior: auto; }
+}

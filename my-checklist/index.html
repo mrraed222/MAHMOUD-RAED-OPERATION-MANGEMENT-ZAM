@@ -203,11 +203,12 @@ body.zam-page > header .shift-btn:not(.bg-primary) { background: #f5faf6; }
   .task-instructions { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; }
   @media(max-width:767px) { body.zam-page main > div { padding:18px 14px 30px; } }
 </style>
+<link rel="stylesheet" href="../assets/riwaq-header-theme.css">
 </head>
 <body class="zam-page bg-background text-on-surface overflow-x-hidden">
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('my-checklist', currentUser.role);})();</script>
 
-<header class="fixed top-0 left-0 w-full md:pr-[312px] h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex justify-between items-center px-margin-desktop">
+<header class="fixed top-0 left-0 w-full md:pr-[312px] h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex justify-between items-center px-margin-desktop riwaq-page-header">
   <div class="flex min-w-0 items-center gap-md">
     <img alt="ZAM Logo" class="h-10 w-auto object-contain" src="../assets/logo/zam-logo.png">
     <div class="min-w-0">

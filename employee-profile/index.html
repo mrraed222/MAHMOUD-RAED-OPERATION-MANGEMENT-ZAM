@@ -68,11 +68,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     main .profile-card:not(.profile-identity) { padding: 16px; }
   }
 </style>
+<link rel="stylesheet" href="../assets/riwaq-header-theme.css">
 </head>
 <body class="zam-page bg-background text-on-surface overflow-x-hidden">
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('employee-profile', currentUser.role);})();</script>
 
-<header class="fixed top-0 left-0 w-full md:pr-[312px] min-h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex justify-between items-center gap-4 px-margin-desktop py-3">
+<header class="fixed top-0 left-0 w-full md:pr-[312px] min-h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex justify-between items-center gap-4 px-margin-desktop py-3 riwaq-page-header">
   <div class="flex items-center gap-3 min-w-0">
     <img src="../assets/logo/zam-logo.png" alt="ZAM" class="zam-logo w-10 h-10 object-contain shrink-0" />
     <div class="min-w-0">

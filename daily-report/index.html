@@ -174,12 +174,13 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
 @media(max-width:480px){.report-step-nav a span{width:22px;height:22px}.report-step-nav a{gap:6px}.report-intro p{font-size:14px}.report-context .grid{gap:12px}}
 @media(prefers-reduced-motion:reduce){.report-step-nav{scroll-behavior:auto}}
 </style>
+<link rel="stylesheet" href="../assets/riwaq-header-theme.css">
 </head>
 <body class="zam-page bg-background text-on-surface">
 <!-- Sidebar Navigation (Predicted Component) -->
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('daily-report', currentUser.role);})();</script>
 <!-- Top AppBar (Predicted Component) -->
-<header class="report-header fixed top-0 left-0 mr-[280px] bg-surface shadow-sm z-40 flex justify-between items-center px-margin-desktop border-b border-outline-variant" aria-label="رأس تقرير الشفت">
+<header class="report-header fixed top-0 left-0 mr-[280px] bg-surface shadow-sm z-40 flex justify-between items-center px-margin-desktop border-b border-outline-variant riwaq-page-header" aria-label="رأس تقرير الشفت">
 <div class="flex items-center gap-md">
 <img class="brand-mark zam-logo w-12 h-12 object-contain" src="../assets/logo/zam-logo.png" alt="شعار ZAM"/>
 <div><p class="text-xs font-bold text-on-surface-variant">ZAM Coffee Operations</p>

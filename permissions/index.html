@@ -139,11 +139,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   .pending-list { grid-template-columns:minmax(0,1fr); }
   @media(max-width:760px) { .pending-fields,.staff-toolbar,.staff-stats { grid-template-columns:minmax(0,1fr); } }
 </style>
+<link rel="stylesheet" href="../assets/riwaq-header-theme.css">
 </head>
 <body class="zam-page bg-background text-on-surface overflow-x-hidden">
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('permissions', currentUser.role);})();</script>
 
-<header class="fixed top-0 left-0 w-full md:pr-[312px] min-h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex justify-between items-center px-margin-desktop py-sm">
+<header class="fixed top-0 left-0 w-full md:pr-[312px] min-h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex justify-between items-center px-margin-desktop py-sm riwaq-page-header">
   <div class="flex items-center gap-md">
     <a href="../dashboard/index.html" aria-label="العودة إلى لوحة التحكم" class="text-on-surface-variant hover:text-primary min-w-11 min-h-11 flex items-center justify-center"><span class="material-symbols-outlined">arrow_forward</span></a>
     <img alt="شعار ZAM" class="h-10 w-auto object-contain" src="../assets/logo/zam-logo.png">

@@ -201,10 +201,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .zam-loading { opacity: .82; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }
 </style>
+<link rel="stylesheet" href="../assets/riwaq-header-theme.css">
 </head>
 <body class="zam-page bg-background text-on-surface overflow-x-hidden">
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('supervisor-checklist', currentUser.role);})();</script>
-<header class="fixed top-0 left-0 w-full md:pr-[312px] h-20 bg-surface dark:bg-surface-dim border-b border-outline-variant dark:border-outline shadow-sm z-40 flex justify-between items-center px-margin-desktop">
+<header class="fixed top-0 left-0 w-full md:pr-[312px] h-20 bg-surface dark:bg-surface-dim border-b border-outline-variant dark:border-outline shadow-sm z-40 flex justify-between items-center px-margin-desktop riwaq-page-header">
 <div class="flex items-center gap-md">
 <img class="zam-brand-mark" src="../assets/logo/zam-logo.png" alt="شعار ZAM"/>
 <h2 class="brand-title font-headline-lg text-headline-lg font-black text-primary">ZAM Operations</h2>

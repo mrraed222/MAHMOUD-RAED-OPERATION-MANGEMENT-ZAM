@@ -44,10 +44,11 @@ try {
 .rm-table thead th{background:#16392f;color:#fff;font-weight:800;border-bottom:2px solid #285849}.rm-report-table td{vertical-align:top}.rm-report-cell{min-width:175px;display:grid;gap:8px}.rm-report-counts{display:grid;gap:4px}.rm-report-total-label{font-weight:700;color:var(--rm-muted)}.rm-report-counts strong{font-weight:800;color:#20312b}.rm-report-counts span{color:var(--rm-red)}.rm-report-supervisor{line-height:1.65;color:#20312b;font-weight:700}.rm-report-mobile{display:none}.rm-report-mobile .rm-mobile-shift{min-width:0}
 @media(max-width:640px){.rm-report-mobile{display:block}}
 </style>
+<link rel="stylesheet" href="../assets/riwaq-header-theme.css">
 </head>
 <body class="zam-page">
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('reports-monitor',currentUser.role);})();</script>
-<header class="rm-page-header"><img src="../assets/logo/zam-logo.png" alt="شعار زام" width="42" height="42"><div><h1>مراقبة تسليم التقارير</h1><p>ZAM Operation</p></div></header>
+<header class="rm-page-header riwaq-page-header"><img src="../assets/logo/zam-logo.png" alt="شعار زام" width="42" height="42"><div><h1>مراقبة تسليم التقارير</h1><p>ZAM Operation</p></div></header>
 <main class="rm-main"><div class="rm-wrap">
 <header class="rm-heading"><div><h1 class="rm-title">المتابعة اليومية والشهرية للتقارير</h1></div>
 <div class="rm-controls"><label class="rm-control" for="check-date">اليوم <input type="date" id="check-date"></label><div class="rm-actions"><button class="rm-btn primary" id="refresh-monitor" type="button">تحديث البيانات</button></div></div></header>

@@ -54,10 +54,11 @@
   .detail-facts-compact{grid-template-columns:repeat(4,minmax(0,1fr))!important}
   @media(max-width:680px){.detail-hero{padding:15px}.detail-hero h3{font-size:20px!important}.detail-facts-compact{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 </style>
+<link rel="stylesheet" href="../assets/riwaq-header-theme.css">
 </head>
 <body class="zam-page">
   <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('reports-log',currentUser.role);})();</script>
-  <header class="page-head"><div class="head-copy"><h1>سجل التقارير اليومية</h1><p>ابحث في التقارير المرسلة واستعرض ملخص كل تقرير.</p></div><button id="export-btn" class="btn header-export" type="button" aria-label="تصدير التقارير المعروضة إلى Excel"><span class="material-symbols-outlined" aria-hidden="true">download</span> تصدير Excel</button></header>
+  <header class="page-head riwaq-page-header"><div class="head-copy"><h1>سجل التقارير اليومية</h1><p>ابحث في التقارير المرسلة واستعرض ملخص كل تقرير.</p></div><button id="export-btn" class="btn header-export" type="button" aria-label="تصدير التقارير المعروضة إلى Excel"><span class="material-symbols-outlined" aria-hidden="true">download</span> تصدير Excel</button></header>
   <main><div class="content">
     <section class="intro" aria-label="نطاق السجل"><div><p class="eyebrow">التقارير اليومية</p><h2>استعراض السجل</h2></div><div class="scope" id="scope-text">تُعرض التقارير المطابقة للفلاتر الحالية.</div></section>
     <section class="panel" aria-label="فلاتر التقارير"><div class="filter-grid">

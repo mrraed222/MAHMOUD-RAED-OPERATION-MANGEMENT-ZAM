@@ -126,11 +126,12 @@ body.zam-page main > div{max-width:1200px}
 @media(max-width:760px){.page-intro{grid-template-columns:1fr;padding:16px!important}.page-intro:after{font-size:11px}.template-tools{grid-template-columns:1fr;padding:12px}.template-tools .tool-count{justify-self:start}.template-tools input,.template-tools select{min-height:46px}#templates-container details article>div:last-child{min-width:0;padding:10px 0 0;border-inline-start:0;border-top:1px solid #e7ece7}#templates-container details article button{flex:1 1 auto}}
 @media(min-width:761px) and (max-width:980px){body.zam-page header.fixed{padding-inline:20px}.template-tools{grid-template-columns:1fr 1fr}.template-tools .tool-count{grid-column:1/-1}}
 </style>
+<link rel="stylesheet" href="../assets/riwaq-header-theme.css">
 </head>
 <body class="zam-page bg-background text-on-surface overflow-x-hidden">
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('manage-templates', currentUser.role);})();</script>
 
-<header class="fixed top-0 left-0 w-full md:pr-[312px] h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex justify-between items-center px-margin-desktop" aria-label="رأس إدارة القوالب">
+<header class="fixed top-0 left-0 w-full md:pr-[312px] h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex justify-between items-center px-margin-desktop riwaq-page-header" aria-label="رأس إدارة القوالب">
   <div class="page-brand">
     <a href="../dashboard/index.html" class="text-on-surface-variant hover:text-primary rounded-lg p-xs" aria-label="العودة إلى لوحة التحكم"><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a>
     <img src="../assets/logo/zam-logo.png" alt="ZAM" width="48" height="48">

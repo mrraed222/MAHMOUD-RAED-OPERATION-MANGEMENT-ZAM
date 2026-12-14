@@ -80,11 +80,12 @@ body.zam-page h2 { color: var(--riwaq-sidebar); }
  body.zam-page #summary-cards > div { padding: 14px; }
 }
 </style>
+<link rel="stylesheet" href="../assets/riwaq-header-theme.css">
 </head>
 <body class="zam-page bg-background text-on-surface overflow-x-hidden">
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('dashboard', currentUser.role);})();</script>
 
-<header class="dashboard-page-header fixed top-0 left-0 w-full md:pr-[312px] min-h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex flex-wrap justify-between items-center gap-3 px-margin-desktop py-3" aria-label="رأس لوحة أداء الفروع">
+<header class="dashboard-page-header fixed top-0 left-0 w-full md:pr-[312px] min-h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex flex-wrap justify-between items-center gap-3 px-margin-desktop py-3 riwaq-page-header" aria-label="رأس لوحة أداء الفروع">
   <div class="flex items-center gap-md min-w-0">
     <img alt="شعار ZAM" class="dashboard-logo shrink-0" src="../assets/logo/zam-logo.png">
     <div class="min-w-0">

@@ -99,7 +99,7 @@ test('shared sidebar uses the approved Riwaq background, active and readable tex
 
 test('shared notification bell sits away from the user identity and branch visit heading remains in its branded header', () => {
   assert.match(pages.shared, /\.zam-header-tools \.zam-header-account \{ order: 1; \}[\s\S]*?\.zam-header-tools #notif-bell-slot \{ order: 3;[\s\S]*?\.zam-header-tools \.zam-sidebar-toggle \{ order: 2; \}/);
-  assert.match(pages.branchVisits, /<header class="brand p-6">[\s\S]*?<h1 class="text-3xl font-black">تسجيل زيارة فرع<\/h1>[\s\S]*?<div data-zam-header-tools aria-label="أدوات المستخدم"><\/div>[\s\S]*?<\/header>/);
+  assert.match(pages.branchVisits, /<header class="brand p-6(?: riwaq-page-header)?">[\s\S]*?<h1 class="text-3xl font-black">تسجيل زيارة فرع<\/h1>[\s\S]*?<div data-zam-header-tools aria-label="أدوات المستخدم"><\/div>[\s\S]*?<\/header>/);
 });
 
 test('planned opening date does not activate a branch without owner confirmation', () => {

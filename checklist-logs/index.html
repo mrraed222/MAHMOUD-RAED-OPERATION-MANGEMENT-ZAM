@@ -99,10 +99,11 @@ body.zam-page main .checklist-results table thead th.checklist-task-type-header{
 @media(max-width:767px){.checklist-counter-grid{grid-template-columns:1fr}.checklist-results table thead th{padding:10px 8px}}
 </style>
 
+<link rel="stylesheet" href="../assets/riwaq-header-theme.css">
 </head><body class="zam-page bg-background text-on-surface overflow-x-hidden">
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('checklist-logs', currentUser.role);})();</script>
 
-<header class="checklist-page-header fixed top-0 left-0 w-full md:pr-[312px] bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 px-margin-desktop">
+<header class="checklist-page-header fixed top-0 left-0 w-full md:pr-[312px] bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 px-margin-desktop riwaq-page-header">
   <div class="checklist-header-brand">
     <img src="../assets/logo/zam-logo.png" alt="شعار ZAM Operations System" class="checklist-brand-logo">
     <div><span class="checklist-system-name">ZAM Operations System</span><span class="checklist-user-role" id="current-user-role"></span></div>
