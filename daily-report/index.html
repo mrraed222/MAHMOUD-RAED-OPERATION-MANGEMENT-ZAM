@@ -203,9 +203,8 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
 <div class="report-intro"><div><p class="eyebrow">تقرير الوردية · إدخال ومراجعة</p><h1>تقرير الشفت اليومي</h1><p>أكمل بيانات الوردية ثم راجع الأقسام قبل الإرسال. تُحفظ سجلات التقرير والتقييمات على مراحل؛ إذا ظهر تنبيه بالحفظ الجزئي فلا تعاود الإرسال.</p></div><a class="report-log-link" href="../reports-log/index.html">سجل التقارير <span aria-hidden="true">←</span></a></div>
 <div class="report-context bg-white border border-outline-variant p-lg card-shadow" id="report-context">
 <h2 class="text-xl font-bold text-primary">١ · بيانات التقرير</h2>
-<p class="text-sm text-on-surface-variant mt-xs">ابدأ بتحديد تاريخ التقرير والوردية واسم المشرف، ثم أدخل المبيعات وبقية تفاصيل الشفت. تُراجع أهلية الفرع والتقرير السابق قبل الإرسال.</p>
 <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter mt-md">
-<div class="bg-surface rounded-xl p-md card-shadow border border-outline-variant report-card">
+  <div class="bg-surface rounded-xl p-md card-shadow border border-outline-variant report-card">
 <label for="reportDate" class="block text-label-bold font-label-bold text-primary mb-xs">التاريخ</label>
 <input class="w-full bg-surface-container-lowest border-outline-variant rounded-lg p-sm" id="reportDate" type="date"/>
 </div>
@@ -297,7 +296,7 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
 <span class="material-symbols-outlined text-[18px]">add</span> إضافة
                         </button>
 </div>
-<p class="text-[12px] text-on-surface-variant mb-sm">أدخلها يدويًا ضمن تقرير مشرف الشفت: الصق تقييم Google Maps أو سجّل شكوى العميل مباشرة. اكتب في بداية النص «Google Maps» أو «شكوى مباشرة» لتوضيح المصدر؛ لا يوجد استيراد تلقائي من Google Maps.</p>
+<p class="text-[12px] text-on-surface-variant mb-sm">أدخل التقييم أو الشكوى يدويًا، وابدأ النص بـ «Google Maps» أو «شكوى مباشرة» لتحديد المصدر؛ لا يوجد استيراد تلقائي من Google Maps.</p>
 <div class="overflow-x-auto"><table class="w-full min-w-[760px] text-right" id="google-table">
 <thead>
 <tr class="text-on-surface-variant text-label-bold border-b border-outline-variant">
@@ -370,9 +369,9 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
 </div>
 <div class="bg-surface rounded-xl p-lg card-shadow border border-outline-variant report-card" id="complaint-management-card">
     <h3 class="font-title-md text-title-md text-primary border-b border-outline-variant pb-base mb-md">متابعة شكاوى العملاء وحالة المعالجة</h3>
-    <p class="text-[12px] text-on-surface-variant mb-sm">تظهر هنا التقييمات السلبية والشكاوى المُدخلة في تقرير الشفت. يمكن للمشرف تحديث شكاوى فرعه، مع حفظ الحالة والمسؤول والإجراء/آخر ملاحظة وفق صلاحيات النظام الحالية.</p>
+    <p class="text-[12px] text-on-surface-variant mb-sm">تابع الشكاوى السلبية وحدّث حالة شكوى فرعك مع المسؤول وآخر إجراء.</p>
     <div id="complaint-list"><p class="text-body-sm text-on-surface-variant">جارِ تحميل الشكاوى...</p></div>
-</div>
+  </div>
 </div>
 <div class="bg-surface rounded-xl p-lg card-shadow border border-outline-variant report-card flex flex-col md:flex-row items-center justify-between gap-md" id="report-submit">
 <div class="submit-context"><strong>٥ · مراجعة التقرير</strong><span>تحقق من التاريخ والوردية والبيانات، ثم أقر بصحتها لإتاحة الإرسال.</span><span id="report-submit-status" role="status" aria-live="polite"></span><div id="saved-report-actions" class="hidden mt-sm flex flex-wrap gap-sm"><button type="button" id="print-saved-report" class="bg-white border border-outline-variant text-primary px-md py-xs rounded-lg font-bold">طباعة / حفظ PDF من المتصفح</button><a id="download-saved-report" class="hidden bg-white border border-outline-variant text-primary px-md py-xs rounded-lg font-bold text-center" download>تنزيل PDF المُنشأ للإرسال</a><a id="open-saved-report-pdf" class="hidden bg-white border border-outline-variant text-primary px-md py-xs rounded-lg font-bold text-center" target="_blank" rel="noopener">عرض / طباعة نسخة PDF نفسها</a></div></div>
@@ -1132,4 +1131,3 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
 })();
 </script>
 </body></html>
-

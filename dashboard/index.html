@@ -57,6 +57,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 body.zam-page { font-family: var(--font-ui); }
 body.zam-page header { background: var(--riwaq-surface); border-color: var(--riwaq-line); box-shadow: 0 3px 16px rgba(29,47,39,.045); }
 body.zam-page header h1 { color: var(--riwaq-sidebar); }
+body.zam-page header.dashboard-page-header { background: var(--riwaq-sidebar) !important; border-color: var(--riwaq-sidebar-active) !important; box-shadow: 0 3px 16px rgba(22,57,47,.18); }
+body.zam-page header.dashboard-page-header h1 { color: #fff !important; }
+body.zam-page header.dashboard-page-header .text-on-surface-variant { color: rgba(255,255,255,.82) !important; }
+body.zam-page header.dashboard-page-header .dashboard-logo { width: 46px; height: 56px; padding: 0; border-radius: 10px; background: #fff; object-fit: contain; }
 body.zam-page header a { min-height: 44px; display: inline-flex; align-items: center; }
 body.zam-page main > div { padding-block: 28px; }
 body.zam-page #summary-cards > div, body.zam-page #branch-cards > a { border-radius: var(--riwaq-radius); border-color: var(--riwaq-line); box-shadow: var(--riwaq-shadow); }
@@ -80,9 +84,9 @@ body.zam-page h2 { color: var(--riwaq-sidebar); }
 <body class="zam-page bg-background text-on-surface overflow-x-hidden">
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('dashboard', currentUser.role);})();</script>
 
-<header class="fixed top-0 left-0 w-full md:pr-[312px] min-h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex flex-wrap justify-between items-center gap-3 px-margin-desktop py-3" aria-label="رأس لوحة أداء الفروع">
+<header class="dashboard-page-header fixed top-0 left-0 w-full md:pr-[312px] min-h-20 bg-surface-container-lowest border-b border-outline-variant shadow-sm z-40 flex flex-wrap justify-between items-center gap-3 px-margin-desktop py-3" aria-label="رأس لوحة أداء الفروع">
   <div class="flex items-center gap-md min-w-0">
-    <img alt="شعار ZAM" class="h-10 w-auto object-contain shrink-0" src="../assets/logo/zam-logo.png">
+    <img alt="شعار ZAM" class="dashboard-logo shrink-0" src="../assets/logo/zam-logo.png">
     <div class="min-w-0">
       <p class="text-body-sm text-on-surface-variant">ZAM Operations</p>
       <h1 class="font-title-md text-title-md text-primary">لوحة أداء الفروع</h1>
