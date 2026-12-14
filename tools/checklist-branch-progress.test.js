@@ -12,7 +12,7 @@ const task = (id, shift_type, overrides = {}) => ({
   frequency: 'daily', is_active: true, ...overrides,
 });
 
-test('branch progress deduplicates logs, separates Both shifts, and never presents hourly templates as a total percentage', () => {
+test('branch progress deduplicates logs and calculates total percentage from ordinary and hourly occurrences', () => {
   const templates = [
     task('morning', 'Morning'),
     task('both', 'Both'),
@@ -27,15 +27,83 @@ test('branch progress deduplicates logs, separates Both shifts, and never presen
     { template_id: 'both', branch_id: branchId, execution_date: '2026-11-16', shift_type: 'Morning', status: 'completed' },
     { template_id: 'both', branch_id: branchId, execution_date: '2026-11-16', shift_type: 'Evening', status: 'flagged' },
   ];
-  const progress = dashboard.branchProgress({ templates, staff: [], branchId, branchName: 'زام الرئيسي', logs, hourlyLogs: [], now });
+  const hourlyLogs = [
+    { template_id: 'hourly', branch_id: branchId, execution_date: '2026-11-16', occurrence_hour: 9, shift_type: 'Morning', status: 'Completed' },
+  ];
+  const progress = dashboard.branchProgress({ templates, staff: [], branchId, branchName: 'زام الرئيسي', logs, hourlyLogs, now });
   assert.deepEqual(progress, {
-    total: 3, done: 2, pct: null, nonHourlyPct: 67,
+    total: 23, done: 3, pct: 13, nonHourlyTotal: 3, nonHourlyDone: 2, nonHourlyPct: 67,
     hourlyTemplateCount: 1, hourlyShiftPairs: 2, incompleteHourly: true,
     byShift: {
-      Morning: { total: 2, done: 2, hourlyTemplates: 1 },
-      Evening: { total: 1, done: 0, hourlyTemplates: 1 },
+      Morning: { total: 12, done: 3, hourlyTemplates: 1 },
+      Evening: { total: 11, done: 0, hourlyTemplates: 1 },
     },
+    byCategory: { الصالة: { total: 23, done: 3 } },
   });
+});
+
+test('daily plan keeps future hourly slots and excludes prior evening logs early in the day', () => {
+  const earlyMorning = new Date('2026-11-16T03:10:00.000Z'); // 06:10 in Riyadh
+  const progress = dashboard.branchProgress({
+    templates: [
+      task('hourly-all-day', 'Both', { category: 'الصالة', task_type: 'restroom_check', frequency: 'hourly' }),
+      task('ordinary-all-day', 'Both', { category: 'البار' }),
+    ],
+    staff: [], branchId, branchName: 'زام الرئيسي', now: earlyMorning,
+    logs: [
+      { template_id: 'ordinary-all-day', branch_id: branchId, execution_date: '2026-11-16', created_at: '2026-11-16T03:40:00.000Z', shift_type: 'Morning', status: 'Completed' },
+      { template_id: 'ordinary-all-day', branch_id: branchId, execution_date: '2026-11-15', created_at: '2026-11-16T00:20:00.000Z', shift_type: 'Evening', status: 'Completed' },
+    ],
+    hourlyLogs: [
+      { template_id: 'hourly-all-day', branch_id: branchId, execution_date: '2026-11-16', occurrence_hour: 6, shift_type: 'Morning', status: 'Completed' },
+      { template_id: 'hourly-all-day', branch_id: branchId, execution_date: '2026-11-15', occurrence_hour: 23, shift_type: 'Evening', status: 'Completed' },
+      { template_id: 'hourly-all-day', branch_id: branchId, execution_date: '2026-11-16', occurrence_hour: 1, shift_type: 'Evening', status: 'Completed' },
+    ],
+  });
+  assert.deepEqual(progress.byShift, {
+    Morning: { total: 11, done: 2, hourlyTemplates: 1 },
+    Evening: { total: 11, done: 0, hourlyTemplates: 1 },
+  });
+  assert.equal(progress.total, 22);
+  assert.equal(progress.done, 2);
+  assert.equal(progress.pct, 9);
+  assert.deepEqual(progress.byCategory, {
+    الصالة: { total: 20, done: 1 },
+    البار: { total: 2, done: 1 },
+  });
+});
+
+test('Al-Burj branch progress uses the morning shift only, includes supervisor work, and excludes lounge tasks', () => {
+  const towerTemplates = [
+    task('tower-bar', 'Both', { category: 'البار' }),
+    task('tower-supervisor', 'Morning', { category: 'المخزون', task_type: 'inventory_count' }),
+    task('tower-waiter', 'Both', { category: 'الصالة' }),
+    task('tower-evening', 'Evening', { category: 'البار' }),
+    task('tower-kitchen', 'Morning', { category: 'المطبخ' }),
+  ];
+  const towerAllowedCategories = [...new Set(towerTemplates
+    .filter(item => item.category !== 'الصالة' && (item.category === 'البار' || schedule.isSupervisorOnlyTask(item)))
+    .map(item => item.category))];
+  const progress = dashboard.branchProgress({
+    templates: towerTemplates, staff: [], branchId, branchName: 'زام البرج', logs: [], hourlyLogs: [],
+    shiftTypes: ['Morning'], allowedCategories: towerAllowedCategories, includeSupervisorTasks: true, now,
+  });
+  assert.deepEqual(progress.byShift, { Morning: { total: 2, done: 0, hourlyTemplates: 0 } });
+  assert.equal(progress.total, 2);
+  assert.equal(progress.pct, 0);
+  assert.deepEqual(Object.keys(progress.byCategory).sort(), ['البار', 'المخزون'].sort());
+
+  const supervisorTasks = dashboard.dashboardTasks({
+    templates: [towerTemplates[1]], staff: [], branchId, branchName: 'زام البرج', shiftType: 'Morning',
+    currentUserRole: 'Manager', includeSupervisorTasks: true, now,
+  });
+  assert.deepEqual(supervisorTasks.map(item => item.id), ['tower-supervisor']);
+
+  const page = fs.readFileSync(path.join(__dirname, '..', 'supervisor-dashboard', 'index.html'), 'utf8');
+  assert.match(page, /if \(isTowerBranch\) currentShift = 'Morning'/);
+  assert.match(page, /b\.dataset\.shift !== 'Morning'/);
+  assert.match(page, /\['Barista', 'Supervisor'\]\.includes\(e\.role\)/);
+  assert.match(page, /includeSupervisorTasks: isTowerBranch/);
 });
 
 test('owner and admin viewers choose the current Riyadh shift independent of profile assignment', () => {
@@ -72,6 +140,7 @@ test('owner and admin viewers choose the current Riyadh shift independent of pro
   const page = fs.readFileSync(path.join(__dirname, '..', 'supervisor-dashboard', 'index.html'), 'utf8');
   assert.match(page, /initialDashboardShift\(currentUser\)/);
   assert.match(page, /canSelectDashboardShift\(currentUser\)/);
+  assert.match(page, /syncBranchShiftControls\(\)/);
   assert.match(page, /!\['Supervisor', 'Manager'\]\.includes\(currentUser\.role\) && !canBrowseRequestedBranch/,
     'the existing branch-view role gate must remain unchanged');
 });
@@ -98,12 +167,13 @@ test('branch with no applicable templates reports no percentage instead of a mis
     staff: [], branchId, branchName: 'زام الحي', logs: [], hourlyLogs: [], now,
   });
   assert.deepEqual(progress, {
-    total: 0, done: 0, pct: null, nonHourlyPct: null,
+    total: 0, done: 0, pct: null, nonHourlyTotal: 0, nonHourlyDone: 0, nonHourlyPct: null,
     hourlyTemplateCount: 0, hourlyShiftPairs: 0, incompleteHourly: false,
     byShift: {
       Morning: { total: 0, done: 0, hourlyTemplates: 0 },
       Evening: { total: 0, done: 0, hourlyTemplates: 0 },
     },
+    byCategory: {},
   });
 });
 

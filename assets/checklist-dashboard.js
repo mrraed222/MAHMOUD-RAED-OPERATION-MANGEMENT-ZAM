@@ -2,10 +2,13 @@
   const schedule = typeof module !== 'undefined' && module.exports
     ? require('./checklist-schedule.js')
     : root.ZamChecklistSchedule;
-  const dashboard = factory(schedule);
+  const restroom = typeof module !== 'undefined' && module.exports
+    ? require('./restroom-hourly.js')
+    : root.ZamRestroomHourly;
+  const dashboard = factory(schedule, restroom);
   if (typeof module !== 'undefined' && module.exports) module.exports = dashboard;
   if (root) root.ZamChecklistDashboard = dashboard;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (schedule) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (schedule, restroom) {
   'use strict';
 
   const ROLE_CATEGORY = schedule.ROLE_CATEGORY || { Barista: 'البار', Waiter: 'الصالة', Kitchen: 'المطبخ' };
@@ -91,6 +94,7 @@
     branchHours,
     shiftType,
     currentUserRole,
+    includeSupervisorTasks = false,
     now = new Date()
   } = {}) {
     const tasksById = new Map();
@@ -106,7 +110,7 @@
     });
 
     // Only an active Supervisor can complete inventory requests through the guarded RPC.
-    if (currentUserRole === 'Supervisor') {
+    if (currentUserRole === 'Supervisor' || includeSupervisorTasks) {
       (templates || []).filter(task => isSupervisorTaskVisible(task, { branchId, branchHours, shiftType, includeExpired: true, now }))
         .forEach(task => tasksById.set(task.id, task));
     }
@@ -123,8 +127,16 @@
     return task.shift_type !== 'Both' && task.shift_type === shiftType;
   }
 
-  function logInsideShift(log, shiftType, branchHours, now, { includeLateCompletions = false } = {}) {
-    const window = schedule.getShiftWindow(shiftType, branchHours, now);
+  function shiftPlanAnchor(shiftType, businessDate) {
+    const nextDate = schedule.riyadhDateString(new Date(Date.parse(`${businessDate}T12:00:00+03:00`) + 24 * 60 * 60 * 1000));
+    const anchorDate = shiftType === 'Evening' ? nextDate : businessDate;
+    const anchorTime = shiftType === 'Evening' ? '02:29:00' : '15:29:00';
+    return new Date(`${anchorDate}T${anchorTime}+03:00`);
+  }
+
+  function logInsideShift(log, shiftType, branchHours, now, { includeLateCompletions = false, businessDate = null } = {}) {
+    const window = schedule.getShiftWindow(shiftType, branchHours,
+      businessDate ? shiftPlanAnchor(shiftType, businessDate) : now);
     if (!window.valid) return false;
     if (!log?.created_at) return String(log?.execution_date).slice(0, 10) === window.businessDate;
     const createdAt = Date.parse(log.created_at);
@@ -139,6 +151,7 @@
     branchId,
     branchHours,
     shiftType,
+    businessDate = null,
     now = new Date(),
     executedBy = null
   } = {}) {
@@ -151,7 +164,7 @@
         const found = (hourlyLogs || []).some(log =>
           String(log.template_id) === String(task.id) && log.branch_id === branchId &&
           Number(log.occurrence_hour) === currentHour && log.shift_type === shiftType &&
-          logInsideShift(log, shiftType, branchHours, now) &&
+          logInsideShift(log, shiftType, branchHours, now, { businessDate }) &&
           (!executedBy || log.executed_by === executedBy) && isCompleted(log)
         );
         if (found) completed.add(key);
@@ -160,7 +173,7 @@
 
       const found = (logs || []).some(log =>
         String(log.template_id) === String(task.id) && log.branch_id === branchId &&
-        logMatchesShift(log, task, shiftType) && logInsideShift(log, shiftType, branchHours, now, { includeLateCompletions: true }) &&
+        logMatchesShift(log, task, shiftType) && logInsideShift(log, shiftType, branchHours, now, { includeLateCompletions: true, businessDate }) &&
         (!executedBy || log.executed_by === executedBy) && isCompleted(log)
       );
       if (found) completed.add(key);
@@ -168,34 +181,94 @@
     return completed;
   }
 
+  function isSupervisorTemplateVisibleInBranch(task, { branchId, branchHours, shiftType } = {}, now = new Date()) {
+    return !!task && task.is_active !== false && schedule.isSupervisorOnlyTask(task) &&
+      schedule.templateAppliesToBranch(task, branchId) &&
+      (!shiftType || [shiftType, 'Both'].includes(task.shift_type)) &&
+      schedule.isTaskDueForShift(task, shiftType, now, branchHours) &&
+      schedule.isTaskTimeVisible(task, now, shiftType);
+  }
+
   function branchProgress({
-    templates, staff, categoriesBy = {}, branchId, branchName = '', branchHours = {}, logs = [], hourlyLogs = [], now = new Date()
+    templates, staff, categoriesBy = {}, branchId, branchName = '', branchHours = {}, logs = [], hourlyLogs = [],
+    hourlyConfig = null, shiftTypes = ['Morning', 'Evening'], allowedCategories = null,
+    includeSupervisorTasks = false, now = new Date()
   } = {}) {
     const result = {
-      total: 0, done: 0, pct: null, nonHourlyPct: null,
-      hourlyTemplateCount: 0, hourlyShiftPairs: 0, incompleteHourly: false, byShift: {}
+      total: 0, done: 0, pct: null, nonHourlyTotal: 0, nonHourlyDone: 0, nonHourlyPct: null,
+      hourlyTemplateCount: 0, hourlyShiftPairs: 0, incompleteHourly: false, byShift: {}, byCategory: {}
     };
     if (!branchId) return result;
-    ['Morning', 'Evening'].forEach(shiftType => {
+
+    const shifts = [...new Set((Array.isArray(shiftTypes) ? shiftTypes : ['Morning', 'Evening'])
+      .filter(shift => ['Morning', 'Evening'].includes(shift)))];
+    const allowed = Array.isArray(allowedCategories) ? new Set(allowedCategories.map(value => String(value).trim())) : null;
+    const businessDate = schedule.riyadhDateString(now);
+    const hourlyIds = new Set();
+    const categoryCounts = (category, total, done) => {
+      const name = String(category || 'غير مصنفة');
+      const count = result.byCategory[name] || (result.byCategory[name] = { total: 0, done: 0 });
+      count.total += total;
+      count.done += done;
+    };
+
+    shifts.forEach(shiftType => {
+      const planNow = shiftPlanAnchor(shiftType, businessDate);
+      const shiftWindow = schedule.getShiftWindow(shiftType, branchHours, planNow);
+      if (!shiftWindow.valid) {
+        result.byShift[shiftType] = { total: 0, done: 0, hourlyTemplates: 0 };
+        return;
+      }
       const context = { branchId, branchName, branchHours, shiftType };
-      const applicable = (templates || []).filter(task =>
-        schedule.isTemplateVisibleInBranch(task, context, now)
-      );
+      const applicable = (templates || []).filter(task => {
+        if (!task || (allowed && !allowed.has(String(task.category || '').trim()))) return false;
+        return schedule.isTemplateVisibleInBranch(task, context, planNow) ||
+          (includeSupervisorTasks && isSupervisorTemplateVisibleInBranch(task, context, planNow));
+      });
       const hourly = applicable.filter(task => String(task.frequency || '').toLowerCase() === 'hourly');
       const ordinary = applicable.filter(task => String(task.frequency || '').toLowerCase() !== 'hourly');
-      const completed = completedTaskKeys(ordinary, logs, [], { branchId, branchHours, shiftType, now });
-      const done = ordinary.filter(task => completed.has(taskKey(task, now))).length;
-      result.byShift[shiftType] = { total: ordinary.length, done, hourlyTemplates: hourly.length };
-      result.total += ordinary.length;
-      result.done += done;
-      result.hourlyShiftPairs += hourly.length;
-      hourly.forEach(task => { result._hourlyIds = result._hourlyIds || new Set(); result._hourlyIds.add(String(task.id)); });
+      const completed = completedTaskKeys(ordinary, logs, [], { branchId, branchHours, shiftType, businessDate, now });
+      const ordinaryDone = ordinary.filter(task => completed.has(taskKey(task, now))).length;
+      let shiftTotal = ordinary.length;
+      let shiftDone = ordinaryDone;
+
+      ordinary.forEach(task => categoryCounts(task.category, 1, completed.has(taskKey(task, now)) ? 1 : 0));
+      hourly.forEach(task => {
+        const id = String(task.id);
+        hourlyIds.add(id);
+        result.hourlyShiftPairs++;
+        if (typeof restroom?.getShiftOccurrences !== 'function') {
+          result.incompleteHourly = true;
+          return;
+        }
+        // Branch cards compare against the full daily plan across shifts; upcoming hourly slots stay in the denominator until the shift is complete.
+        const taskLogs = (hourlyLogs || []).filter(log => String(log.template_id) === id &&
+          String(log.branch_id) === String(branchId) && log.shift_type === shiftType);
+        const occurrences = restroom.getShiftOccurrences({
+          shiftType,
+          businessDate: shiftWindow.businessDate,
+          activeFrom: hourlyConfig?.active_from || null,
+          logs: taskLogs,
+          templateId: task.id,
+          now
+        }).filter(occurrence => occurrence && occurrence.status !== 'beforeActivation');
+        const hourlyDone = occurrences.filter(occurrence => occurrence.status === 'completed').length;
+        if (hourlyDone < occurrences.length) result.incompleteHourly = true;
+        shiftTotal += occurrences.length;
+        shiftDone += hourlyDone;
+        categoryCounts(task.category, occurrences.length, hourlyDone);
+      });
+
+      result.byShift[shiftType] = { total: shiftTotal, done: shiftDone, hourlyTemplates: hourly.length };
+      result.total += shiftTotal;
+      result.done += shiftDone;
+      result.nonHourlyTotal += ordinary.length;
+      result.nonHourlyDone += ordinaryDone;
     });
-    result.hourlyTemplateCount = result._hourlyIds ? result._hourlyIds.size : 0;
-    delete result._hourlyIds;
-    result.incompleteHourly = result.hourlyTemplateCount > 0;
-    result.nonHourlyPct = result.total ? Math.round(result.done / result.total * 100) : null;
-    result.pct = result.incompleteHourly ? null : result.nonHourlyPct;
+
+    result.hourlyTemplateCount = hourlyIds.size;
+    result.nonHourlyPct = result.nonHourlyTotal ? Math.round(result.nonHourlyDone / result.nonHourlyTotal * 100) : null;
+    result.pct = result.total ? Math.round(result.done / result.total * 100) : null;
     return result;
   }
 

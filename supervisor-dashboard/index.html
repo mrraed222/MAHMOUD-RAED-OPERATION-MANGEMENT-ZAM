@@ -7,7 +7,7 @@
 <script src="../assets/branch-lifecycle.js?v=20261117194500"></script>
   <script src="../assets/checklist-schedule.js?v=20261121164000"></script>
   <script src="../assets/restroom-hourly.js?v=20261121170500"></script>
-  <script src="../assets/checklist-dashboard.js?v=20261122200000"></script>
+  <script src="../assets/checklist-dashboard.js?v=20261214205400"></script>
 <script>
   let currentUser = ZamSession.requireAuth('../index.html');
   // المالك والأدمن يفتحان فرعاً محدداً من لوحة التحكم للمتابعة التفصيلية فقط.
@@ -330,13 +330,6 @@ const avatarFallback = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/20
 let currentShift = ZamChecklistDashboard.initialDashboardShift(currentUser);
 let cache = { staff: [], catsBy: {}, assignmentsByProfile: {}, assignmentDataAvailable: false, templates: [], logs: [], hourlyLogs: [], restroomConfig: null, reports: [], notes: [], visitActions: [], branchName: '', branchHours: {} };
 
-// مبدّل الوردية للمتابعة الإدارية أو لمن يغطي الورديتين؛ لا يغيّر صلاحيات التنفيذ.
-if (ZamChecklistDashboard.canSelectDashboardShift(currentUser)) {
-    const w = document.getElementById('shift-toggle-wrap');
-    w.classList.remove('hidden');
-    w.classList.add('flex');
-}
-
 function setActiveShiftButtons() {
     document.querySelectorAll('.shift-toggle').forEach(b => {
         const active = b.dataset.shift === currentShift;
@@ -347,8 +340,22 @@ function setActiveShiftButtons() {
     });
 }
 
+function syncBranchShiftControls() {
+    const wrapper = document.getElementById('shift-toggle-wrap');
+    const isTowerBranch = cache.branchName === 'زام البرج';
+    if (isTowerBranch) currentShift = 'Morning';
+    const canChooseShift = !isTowerBranch && ZamChecklistDashboard.canSelectDashboardShift(currentUser);
+    wrapper.classList.toggle('hidden', !canChooseShift);
+    wrapper.classList.toggle('flex', canChooseShift);
+    const shiftLabel = currentShift === 'Morning' ? 'الوردية الصباحية' : 'الوردية المسائية';
+    document.getElementById('team-shift-label').textContent = shiftLabel;
+    document.getElementById('dashboard-shift-context').textContent = shiftLabel;
+    setActiveShiftButtons();
+}
+
 document.querySelectorAll('.shift-toggle').forEach(b => {
     b.addEventListener('click', () => {
+        if (cache.branchName === 'زام البرج' && b.dataset.shift !== 'Morning') return;
         currentShift = b.dataset.shift;
         setActiveShiftButtons();
         render();
@@ -361,8 +368,9 @@ function empCategories(emp) {
 }
 
 function tasksFor(emp, now = new Date(), includeExpired = true) {
-    return ZamChecklistDashboard.tasksForEmployee(cache.templates, emp, {
-        branchId: urlBranchId || currentUser.branch_id,
+    const branchId = urlBranchId || currentUser.branch_id;
+    const tasks = ZamChecklistDashboard.tasksForEmployee(cache.templates, emp, {
+        branchId,
         branchName: cache.branchName,
         branchHours: cache.branchHours,
         categoriesBy: cache.catsBy,
@@ -371,6 +379,11 @@ function tasksFor(emp, now = new Date(), includeExpired = true) {
         includeExpired,
         now
     });
+    if (cache.branchName !== 'زام البرج' || emp.role !== 'Supervisor') return tasks;
+    const supervisorTasks = cache.templates.filter(task => ZamChecklistDashboard.isSupervisorTaskVisible(task, {
+        branchId, branchHours: cache.branchHours, shiftType: currentShift, includeExpired, now
+    }));
+    return [...new Map([...tasks, ...supervisorTasks].map(task => [String(task.id), task])).values()];
 }
 
 function currentBranchTeamNotesQuery(branchId, now = new Date()) {
@@ -394,6 +407,9 @@ async function loadAll() {
     const yesterday = ZamChecklistSchedule.riyadhDateString(new Date(now.getTime() - 24 * 60 * 60 * 1000));
     const branchRes = await zamClient.from('branches').select('name, opening_time, closing_time, lifecycle_status, planned_opening_date').eq('id', branchId).maybeSingle();
     if (branchRes.error) throw branchRes.error;
+    cache.branchName = branchRes.data?.name || '';
+    cache.branchHours = branchRes.data || {};
+    syncBranchShiftControls();
     if (!ZamBranchLifecycle.isOperational(branchRes.data, now)) {
         cache.staff = []; cache.templates = []; cache.assignmentsByProfile = {}; cache.assignmentDataAvailable = false; cache.logs = []; cache.hourlyLogs = []; cache.restroomConfig = null; cache.reports = []; cache.notes = []; cache.visitActions = [];
         cache.branchUnavailable = true;
@@ -409,7 +425,7 @@ async function loadAll() {
         .then(data => ({ data, error: null }), error => ({ data: {}, error }));
     const [staffRes, catRes, templates, logsRes, hourlyLogs, restroomConfig, reportsRes, notesRes, actionsRes, assignmentResult] = await Promise.all([
         ZamAPI.getBranchStaffDirectory(branchId)
-            .then(data => ({ data: (data || []).filter(profile => profile.status === 'active' && ['Barista', 'Waiter', 'Kitchen'].includes(profile.role)), error: null }), error => ({ data: null, error })),
+            .then(data => ({ data: (data || []).filter(profile => profile.status === 'active' && ['Barista', 'Waiter', 'Kitchen', 'Supervisor'].includes(profile.role)), error: null }), error => ({ data: null, error })),
         zamClient.from('employee_task_categories').select('profile_id, category'),
         ZamAPI.getTemplates(null, null, branchId),
         zamClient.from('checklist_logs').select('template_id, branch_id, executed_by, status, execution_date, created_at, shift_type')
@@ -438,8 +454,6 @@ async function loadAll() {
         !['planned', 'inactive', 'closed'].includes(lifecycleStatus) &&
         !['زام الحي', 'زام البرج'].includes(branchRes.data.name) ? restroomConfig : null;
     cache.reports = (reportsRes.data || []).filter(row => ZamBranchLifecycle.isOperational(branchRes.data, row.report_date || today));
-    cache.branchName = branchRes.data?.name || '';
-    cache.branchHours = branchRes.data || {};
     cache.notes = (notesRes.data || []).filter(n => ZamBranchLifecycle.isOperational(branchRes.data, n.created_at || today)).map(n => ({
         ...n,
         authorName: n.profiles?.full_name || '—',
@@ -467,10 +481,28 @@ function render() {
     }
     const now = new Date();
     const branchId = urlBranchId || currentUser.branch_id;
+    const isTowerBranch = cache.branchName === 'زام البرج';
+    if (isTowerBranch) currentShift = 'Morning';
     renderRestroomHourlyPanel(now, branchId);
-    const shiftStaff = cache.staff.filter(e => !e.shift_type || e.shift_type === 'Both' || e.shift_type === currentShift);
+    const eligibleStaff = isTowerBranch
+        ? cache.staff.filter(e => ['Barista', 'Supervisor'].includes(e.role))
+        : cache.staff.filter(e => ['Barista', 'Waiter', 'Kitchen'].includes(e.role));
+    const shiftStaff = eligibleStaff.filter(e => !e.shift_type || e.shift_type === 'Both' || e.shift_type === currentShift);
+    const towerCategories = new Set(['البار', 'مهام المشرفين', 'مشرف']);
+    shiftStaff.forEach(employee => empCategories(employee).forEach(category => {
+        if (category !== 'الصالة') towerCategories.add(category);
+    }));
+    const assignedTowerTemplateIds = new Set(shiftStaff.flatMap(employee =>
+        (cache.assignmentsByProfile[employee.id] || []).map(String)
+    ));
+    const templatesForShift = isTowerBranch
+        ? cache.templates.filter(task => task.category !== 'الصالة' && (
+            ZamChecklistSchedule.isSupervisorOnlyTask(task) ||
+            towerCategories.has(task.category) || assignedTowerTemplateIds.has(String(task.id))
+        ))
+        : cache.templates;
     const shiftTemplates = ZamChecklistDashboard.dashboardTasks({
-        templates: cache.templates,
+        templates: templatesForShift,
         staff: shiftStaff,
         categoriesBy: cache.catsBy,
         assignmentsByProfile: cache.assignmentsByProfile,
@@ -479,6 +511,7 @@ function render() {
         branchHours: cache.branchHours,
         shiftType: currentShift,
         currentUserRole: currentUser.role,
+        includeSupervisorTasks: isTowerBranch,
         now
     });
     const doneKeys = ZamChecklistDashboard.completedTaskKeys(

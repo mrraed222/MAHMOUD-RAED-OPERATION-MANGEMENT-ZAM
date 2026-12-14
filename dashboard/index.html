@@ -18,7 +18,7 @@
 <script src="../assets/supabase-config.js?v=20261208204000"></script>
 <script src="../assets/checklist-schedule.js?v=20261121164000"></script>
 <script src="../assets/restroom-hourly.js?v=20261121170500"></script>
-<script src="../assets/checklist-dashboard.js?v=20261117203400"></script>
+<script src="../assets/checklist-dashboard.js?v=20261214205400"></script>
 <script src="../assets/branch-lifecycle.js?v=20261117194500"></script>
 <script>
   const currentUser = ZamSession.requireAuth('../index.html');
@@ -146,7 +146,7 @@ function renderBranchCards() {
     const rows = dashboardRows.slice();
     rows.sort((a, b) => (a.pct ?? -1) - (b.pct ?? -1));
     cardsEl.innerHTML = rows.map(row => row.html).join('');
-    document.getElementById('branch-result-count').textContent = `عرض ${rows.length} من ${dashboardRows.length} فرعًا · الإنجاز والمبيعات بحسب السجلات المتاحة`;
+    document.getElementById('branch-result-count').textContent = `عرض ${rows.length} من ${dashboardRows.length} فرعًا`;
     if (!rows.length) cardsEl.innerHTML = `<p class="text-on-surface-variant text-body-sm bg-surface-container-lowest border border-outline-variant rounded-xl p-md" role="status">لا توجد فروع عاملة لعرضها وفق البيانات الحالية.</p>`;
 }
 
@@ -175,6 +175,23 @@ async function loadDashboard() {
 
     if (generation !== dashboardLoadGeneration) return;
     const branches = allBranches.filter(branch => ZamBranchLifecycle.isOperational(branch, now));
+    const hasConfiguredHourlyTemplate = !!restroomConfig?.is_active && templates.some(template =>
+        String(template.id) === String(restroomConfig.template_id) && ZamRestroomHourly.isRestroomHourlyTask(template)
+    );
+    const hourlyBranchIds = hasConfiguredHourlyTemplate
+        ? branches.filter(branch => !/(?:الحي|البرج)/.test(String(branch.name || ''))).map(branch => branch.id)
+        : [];
+    const hourlyLogResults = await Promise.all(hourlyBranchIds.map(async branchId => {
+        try {
+            const data = await ZamAPI.getHourlyChecklistLogs({ branchId, dateFrom: yesterday, dateTo: today });
+            return { branchId, data, error: null };
+        } catch (error) {
+            console.warn('Hourly checklist logs are unavailable for a branch:', error);
+            return { branchId, data: null, error };
+        }
+    }));
+    if (generation !== dashboardLoadGeneration) return;
+    const hourlyLogsByBranch = new Map(hourlyLogResults.map(result => [String(result.branchId), result]));
     const operationalBranchIds = new Set(branches.map(branch => branch.id));
     const branchById = new Map(allBranches.map(branch => [String(branch.id), branch]));
 
@@ -195,24 +212,37 @@ async function loadDashboard() {
 
     let sumPct = 0;
     let comparableBranches = 0;
-    let hasIncompleteProgress = false;
-
     dashboardRows = branches.map(branch => {
         const logsForBranch = todayLogs.filter(l => l.branch_id === branch.id);
-        const progressAvailable = !todayLogsRes.error;
+        const isTowerBranch = branch.name === 'زام البرج';
         const isRestroomEligibleBranch = ZamBranchLifecycle.isOperational(branch, now) &&
             !/(?:الحي|البرج)/.test(String(branch.name || ''));
+        const towerCategories = ['البار', 'مهام المشرفين', 'مشرف'];
         const templatesForBranch = templates.filter(template => {
+            if (isTowerBranch && !towerCategories.includes(String(template.category || '').trim()) &&
+                !ZamChecklistSchedule.isSupervisorOnlyTask(template)) return false;
             if (!ZamRestroomHourly.isRestroomHourlyTask(template)) return true;
             return !!restroomConfig?.is_active && restroomConfig.template_id === template.id && isRestroomEligibleBranch;
         });
+        const hourlyResult = hourlyLogsByBranch.get(String(branch.id));
+        const hasHourlyTask = isRestroomEligibleBranch && templatesForBranch.some(template =>
+            String(template.id) === String(restroomConfig?.template_id) &&
+            String(template.frequency || '').toLowerCase() === 'hourly'
+        );
+        const towerAllowedCategories = isTowerBranch
+            ? [...new Set(templatesForBranch.map(template => String(template.category || '').trim()).filter(category => category && category !== 'الصالة'))]
+            : null;
+        const progressAvailable = !todayLogsRes.error && (!hasHourlyTask || !hourlyResult?.error);
         const progress = progressAvailable ? ZamChecklistDashboard.branchProgress({
             templates: templatesForBranch, branchId: branch.id, branchName: branch.name, branchHours: branch,
-            logs: logsForBranch, now
-        }) : { total: 0, done: 0, pct: null, hourlyTemplateCount: 0, incompleteHourly: false };
+            logs: logsForBranch, hourlyLogs: hourlyResult?.data || [], hourlyConfig: restroomConfig,
+            shiftTypes: isTowerBranch ? ['Morning'] : ['Morning', 'Evening'],
+            allowedCategories: towerAllowedCategories,
+            includeSupervisorTasks: isTowerBranch,
+            now
+        }) : { total: 0, done: 0, pct: null, byCategory: {} };
         const pct = progress.pct;
         if (pct !== null) { sumPct += pct; comparableBranches++; }
-        if (progress.incompleteHourly) hasIncompleteProgress = true;
         const salesForBranch = todayReports.filter(r => r.branch_id === branch.id).reduce((s, r) => s + (Number(r.total_sales) || 0), 0);
         const color = pct === null ? 'text-on-surface-variant' : pct >= 80 ? 'text-tertiary-container' : pct >= 50 ? 'text-primary' : 'text-error';
         const barColor = pct === null ? 'bg-surface-container-highest' : pct >= 80 ? 'bg-tertiary-container' : pct >= 50 ? 'bg-primary' : 'bg-error';
@@ -220,37 +250,42 @@ async function loadDashboard() {
         const branchPage = '../supervisor-dashboard/index.html';
         const branchHref = `${branchPage}?branch=${encodeURIComponent(branch.id)}&name=${encodeURIComponent(branch.name)}`;
         const branchName = dashboardEscape(branch.name);
-        const progressText = !progressAvailable
-            ? 'تعذر حساب الإنجاز — سجل التنفيذ غير متاح'
-            : progress.incompleteHourly
-                ? `${progress.done} من ${progress.total} مهمة غير ساعية؛ ${progress.hourlyTemplateCount} قالب ساعي غير محسوب — الإجمالي غير مكتمل`
-                : pct === null ? 'لا توجد مهام مستحقة' : `${progress.done} من ${progress.total} مهمة مستحقة`;
-        const progressLabel = progress.incompleteHourly ? 'غير مكتمل' : (pct === null ? '—' : `${pct}%`);
-        const progressBarAttrs = pct === null ? 'aria-hidden="true"' : `role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="إنجاز ${branchName}"`;
+        const progressDetails = !progressAvailable
+            ? '<span>تعذر حساب الإنجاز</span>'
+            : pct === null
+                ? '<span>لا توجد مهام مستحقة</span>'
+                : `<span><b dir="ltr">${progress.done}/${progress.total}</b> تم تنفيذها من خطة اليوم</span>`;
+        const categoryDetails = Object.entries(progress.byCategory || {})
+            .sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0], 'ar'))
+            .map(([category, counts]) => `<span>${dashboardEscape(category)} <b dir="ltr">${counts.done}/${counts.total}</b></span>`)
+            .join('');
+        const progressLabel = pct === null ? '—' : `${pct}%`;
+        const progressBarAttrs = pct === null ? 'aria-hidden="true"' : `role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="إنجاز خطة اليوم في ${branchName}"`;
 
         const html = `
         <a href="${branchHref}"
            class="block bg-surface-container-lowest border border-outline-variant rounded-xl p-md hover:shadow-md hover:border-primary transition-all">
-            <div class="flex justify-between items-start mb-sm">
+            <div class="flex justify-between items-start gap-sm mb-sm">
                 <h3 class="font-title-md text-title-md text-on-surface">${branchName}</h3>
-                <span class="text-xl font-bold ${color}">${progressLabel}</span>
+                <span class="text-xl font-bold ${color}" aria-label="نسبة الإنجاز ${progressLabel}">${progressLabel}</span>
             </div>
             <div class="w-full bg-surface-container-high rounded-full h-2 mb-sm">
                 <div class="${barColor} h-2 rounded-full" style="width:${pct === null ? 0 : pct}%" ${progressBarAttrs}></div>
             </div>
-            <div class="flex justify-between text-body-sm text-on-surface-variant">
-                <span>${dashboardEscape(progressText)}</span>
+            <div class="flex justify-between items-center gap-2 text-body-sm text-on-surface-variant">
+                <span>${progressDetails}</span>
                 <span>${todayReportsRes.error ? 'مبيعات غير متاحة' : salesForBranch.toLocaleString('ar-EG') + ' ر.س اليوم'}</span>
             </div>
+            ${categoryDetails ? `<div class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-on-surface-variant" aria-label="إنجاز خطة اليوم حسب الفئة">${categoryDetails}</div>` : ''}
         </a>`;
         return { branch, pct, html };
     });
     cardsEl.setAttribute('aria-busy', 'false');
     renderBranchCards();
-    const failedSources = [todayLogsRes.error && 'سجل التنفيذ', todayReportsRes.error && 'تقارير المبيعات', openIssuesRes.error && 'مشاكل الشفت'].filter(Boolean);
+    const failedSources = [todayLogsRes.error && 'سجل التنفيذ', hourlyLogResults.some(result => result.error) && 'سجل التنفيذ الساعي', todayReportsRes.error && 'تقارير المبيعات', openIssuesRes.error && 'مشاكل الشفت'].filter(Boolean);
     stateEl.textContent = failedSources.length ? `بعض البيانات غير متاحة: ${failedSources.join('، ')}. الأرقام الأخرى تعرض السجلات المتاحة فقط.` : 'اكتمل تحديث بيانات لوحة الأداء.';
 
-    document.getElementById('avg-completion').textContent = hasIncompleteProgress ? 'غير مكتمل' : (comparableBranches ? Math.round(sumPct / comparableBranches) + '%' : '—');
+    document.getElementById('avg-completion').textContent = comparableBranches ? Math.round(sumPct / comparableBranches) + '%' : '—';
     } catch (err) {
         if (generation !== dashboardLoadGeneration) return;
         console.error(err);
