@@ -15,6 +15,7 @@ function createMonitorHarness({
   branches = [],
   managerBranchResponse = { data: [], error: null },
   rangeSummaryResponse = { data: [], error: null },
+  reportDetailsResponse = { data: [], error: null },
   legacySummaryResponse = { data: [], error: null },
   deferredBranches,
   deferredRangeSummary,
@@ -24,6 +25,8 @@ function createMonitorHarness({
   const rpcCalls = [];
   const permissionsChecked = [];
   const staffDirectoryCalls = [];
+  const staffDirectoryProfileIds = [];
+  const reportQueries = [];
   let branchLoads = 0;
   const getElementById = id => {
     if (!elements.has(id)) {
@@ -61,12 +64,29 @@ function createMonitorHarness({
         if (deferredBranches) return deferredBranches.promise;
         return branches;
       },
-      async getBranchStaffDirectory(branchId) {
+      async getBranchStaffDirectory(branchId, profileIds) {
         staffDirectoryCalls.push(String(branchId));
+        staffDirectoryProfileIds.push(profileIds || null);
         return staffDirectoryResponses[String(branchId)] || [];
       },
     },
     zamClient: {
+      from(table) {
+        const query = { table, columns: null, filters: [], orders: [] };
+        const builder = {
+          select(columns) { query.columns = columns; return builder; },
+          in(column, value) { query.filters.push([column, 'in', value]); return builder; },
+          gte(column, value) { query.filters.push([column, 'gte', value]); return builder; },
+          lte(column, value) { query.filters.push([column, 'lte', value]); return builder; },
+          order(column, options) { query.orders.push([column, options]); return builder; },
+          range(from, to) {
+            query.range = [from, to];
+            reportQueries.push(query);
+            return Promise.resolve(reportDetailsResponse);
+          },
+        };
+        return builder;
+      },
       async rpc(name, args) {
         rpcCalls.push({ name, args });
         if (name === 'list_manager_daily_summary_branches') return managerBranchResponse;
@@ -78,6 +98,11 @@ function createMonitorHarness({
         }
         throw new Error(`Unexpected RPC: ${name}`);
       },
+    },
+    async readAllRows(buildQuery) {
+      const { data, error } = await buildQuery().range(0, 999);
+      if (error) throw error;
+      return data || [];
     },
     window: { location: {} },
     zamRoleHomePath: role => `/${role}`,
@@ -91,6 +116,8 @@ function createMonitorHarness({
     rpcCalls,
     permissionsChecked,
     staffDirectoryCalls,
+    staffDirectoryProfileIds,
+    reportQueries,
     get branchLoads() { return branchLoads; },
     start: () => vm.runInContext('initializeMonitor()', context),
   };
@@ -104,7 +131,9 @@ test('monitor loads branches and the auth-independent date-range summary', () =>
   assert.match(source, /const \[branches,reports\]=await Promise\.all\(/);
   assert.match(source, /staged\(loadDailyChecklistSummary\(range\.from,range\.to\),'ملخص التقارير'\)/);
   assert.match(source, /رمز الخطأ:/);
-  assert.doesNotMatch(source, /from\('daily_reports'\)\.select\('branch_id, shift_type, entry_time'\)/);
+  assert.doesNotMatch(source, /from\('daily_reports'\)|submitted_by|supervisor_name/);
+  assert.match(source, /profile\.role==='Supervisor'/);
+  assert.match(source, /rm-report-supervisor/);
   assert.match(source, /ZamBranchLifecycle\.isOperational\(branch,date\)/);
 });
 
@@ -295,7 +324,7 @@ test('date, refresh and sorting are actionable with accessible responsive output
 });
 
 
-test('monthly supervisor roster is shift-aware and does not affect aggregated report totals', async () => {
+test('monthly branch/shift cells show each active shift supervisor above aggregate totals', async () => {
   const activeDate = '2026-11-23';
   const harness = createMonitorHarness({
     role: 'Owner',
@@ -305,20 +334,21 @@ test('monthly supervisor roster is shift-aware and does not affect aggregated re
       { id: 'planned-branch', name: 'فرع مخطط', isOperational: false },
     ],
     rangeSummaryResponse: { data: [
-      { branch_id: 'branch-1', report_date: activeDate, shift_type: 'Morning', supervisor_name: 'اسم التقرير الأول' },
-      { branch_id: 'branch-1', report_date: activeDate, shift_type: 'Morning', supervisor_name: 'اسم التقرير الثاني' },
-      { branch_id: 'branch-2', report_date: activeDate, shift_type: 'Evening', supervisor_name: 'اسم التقرير الثالث' },
+      { branch_id: 'branch-1', report_date: activeDate, shift_type: 'Morning' },
+      { branch_id: 'branch-1', report_date: activeDate, shift_type: 'Morning' },
+      { branch_id: 'branch-2', report_date: activeDate, shift_type: 'Evening' },
     ], error: null },
     staffDirectoryResponses: {
       'branch-1': [
-        { id: 'morning-1', full_name: 'أحمد صباح', role: 'Supervisor', shift_type: 'Morning', status: 'active' },
-        { id: 'evening-1', full_name: 'خالد مساء', role: 'Supervisor', shift_type: 'Evening', status: 'active' },
+        { id: 'staff-1', full_name: 'أحمد صباح', role: 'Barista', shift_type: 'Morning', status: 'active' },
         { id: 'both-1', full_name: 'سارة مشتركة', role: 'Supervisor', shift_type: 'Both', status: 'active' },
+        { id: 'morning-1', full_name: 'مشرف صباحي', role: 'Supervisor', shift_type: 'Morning', status: 'active' },
+        { id: 'evening-1', full_name: 'مها مساء', role: 'Waiter', shift_type: 'Evening', status: 'active' },
         { id: 'inactive-1', full_name: 'مشرف موقوف', role: 'Supervisor', shift_type: 'Morning', status: 'inactive' },
-        { id: 'staff-1', full_name: 'موظف غير مشرف', role: 'Waiter', shift_type: 'Morning', status: 'active' },
+        { id: 'pending-1', full_name: 'مشرف معلق', role: 'Supervisor', shift_type: 'Evening', status: 'pending' },
       ],
       'branch-2': [
-        { id: 'pending-1', full_name: 'مشرف معلق', role: 'Supervisor', shift_type: 'Morning', status: 'pending' },
+        { id: 'evening-2', full_name: 'ناصر مساء', role: 'Supervisor', shift_type: 'Evening', status: 'active' },
       ],
     },
   });
@@ -326,15 +356,58 @@ test('monthly supervisor roster is shift-aware and does not affect aggregated re
   await harness.start();
 
   assert.deepEqual(harness.staffDirectoryCalls, ['branch-1', 'branch-2']);
-  const roster = harness.elements.get('supervisor-tbody').innerHTML;
-  assert.match(roster, /أحمد صباح/);
-  assert.match(roster, /خالد مساء/);
-  assert.match(roster, /سارة مشتركة/);
-  assert.match(roster, /0.*لا يوجد مشرف مسجل/);
-  assert.doesNotMatch(roster, /مشرف موقوف|موظف غير مشرف|مشرف معلق|فرع مخطط/);
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.staffDirectoryProfileIds)), [null, null]);
+  const table = harness.elements.get('monthly-reports-tbody').innerHTML;
+  const one = (1).toLocaleString('ar-SA');
+  const zero = (0).toLocaleString('ar-SA');
+  const branchOne = table.match(/<tr><th scope="row">فرع النخيل<\/th>([\s\S]*?)<\/tr>/)?.[1];
+  assert.ok(branchOne);
+  const [morning, evening] = [...branchOne.matchAll(/<td>([\s\S]*?)<\/td>/g)].map(match => match[1]);
+  assert.match(morning, /مشرف الوردية:<\/strong>/);
+  assert.match(morning, /مشرف صباحي/);
+  assert.match(morning, /سارة مشتركة/);
+  assert.doesNotMatch(morning, /أحمد صباح|مها مساء|مشرف موقوف|مشرف معلق/);
+  assert.ok(morning.indexOf('class="rm-report-supervisor"') < morning.indexOf('class="rm-report-counts"'));
+  assert.match(morning, /إجمالي الوردية/);
+  assert.match(morning, new RegExp(`المسلّمة: ${one}`));
+  assert.match(morning, new RegExp(`غير المسلّمة: ${(0).toLocaleString('ar-SA')}`));
+  assert.match(morning, new RegExp(`المتوقع: ${one}`));
+  assert.equal((morning.match(/<strong>المسلّمة:/g) || []).length, 1);
+  assert.match(evening, /مشرف الوردية:<\/strong> سارة مشتركة/);
+  assert.match(evening, /سارة مشتركة/);
+  assert.match(evening, new RegExp(`المسلّمة: ${zero}`));
+  assert.match(evening, new RegExp(`غير المسلّمة: ${one}`));
+  assert.match(table, /مشرف الوردية:<\/strong> ناصر مساء/);
+  assert.match(table, /لا يوجد مشرف مسجل لهذه الوردية/);
+  assert.doesNotMatch(table, /الأسماء المسجلة في التقارير|اسم المرسل|فرع مخطط/);
   assert.equal(harness.elements.get('m-expected').textContent, (4).toLocaleString('ar-SA'));
   assert.equal(harness.elements.get('m-actual').textContent, (2).toLocaleString('ar-SA'));
   assert.equal(harness.elements.get('m-missing').textContent, (2).toLocaleString('ar-SA'));
+});
+
+test('summary-only Managers keep scoped counts and show the assigned supervisor without querying sender identities', async () => {
+  const activeDate = '2026-11-23';
+  const branch = { id: 'branch-1', name: 'فرع الاختبار', isOperational: day => day === activeDate };
+  const harness = createMonitorHarness({
+    role: 'Manager',
+    managerBranchResponse: { data: [branch], error: null },
+    rangeSummaryResponse: { data: [{ branch_id: branch.id, report_date: activeDate, shift_type: 'Morning', entry_time: '08:10:00' }], error: null },
+    staffDirectoryResponses: {
+      'branch-1': [{ id: 'assigned-1', full_name: 'مشرف الصباحية', role: 'Supervisor', shift_type: 'Morning', status: 'active' }],
+    },
+  });
+  await harness.start();
+
+  const table = harness.elements.get('monthly-reports-tbody').innerHTML;
+  assert.match(table, new RegExp(`المسلّمة: ${(1).toLocaleString('ar-SA')}`));
+  assert.match(table, new RegExp(`غير المسلّمة: ${(0).toLocaleString('ar-SA')}`));
+  assert.match(table, /مشرف الوردية:<\/strong> مشرف الصباحية/);
+  assert.doesNotMatch(table, /اسم المرسل|الأسماء المسجلة في التقارير/);
+  assert.deepEqual(harness.reportQueries, []);
+  assert.equal(harness.elements.get('c-morning-done').textContent, '1');
+  assert.equal(harness.elements.get('m-actual').textContent, (1).toLocaleString('ar-SA'));
+  assert.deepEqual(harness.staffDirectoryCalls, ['branch-1']);
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.staffDirectoryProfileIds)), [null]);
 });
 
 test('monitor removes redundant help copy and renders high-contrast table headers', () => {
@@ -342,8 +415,14 @@ test('monitor removes redundant help copy and renders high-contrast table header
   assert.doesNotMatch(source, /عدد الفروع المسجلة مرجع للنطاق فقط/);
   assert.doesNotMatch(source, /لم يُسجّل.*لا تعني التأخر/);
   assert.match(source, /\.rm-table thead th\{background:#16392f;color:#fff/);
-  assert.match(source, /id="monthly-supervisors-title"/);
-  assert.match(source, /id="supervisor-mobile"/);
+  assert.match(source, /id="monthly-reports-title"/);
+  assert.match(source, /id="monthly-reports-mobile"/);
+  assert.match(source, /async function loadMonthlyBranchStaff\(branches\)/);
+  assert.match(source, /profile\.shift_type===shift\|\|profile\.shift_type==='Both'/);
+  assert.match(source, /مشرف الوردية/);
+  assert.doesNotMatch(source, /rm-report-senders|reportNamesForShift|الأسماء المسجلة في التقارير/);
+  assert.doesNotMatch(source, /monthlySubmitterNames|loadMonthlySubmitterNames/);
+  assert.doesNotMatch(source, /المشرفون المسجلون حسب الفرع والوردية|renderSupervisorShift|supervisor-tbody/);
 });
 
 test('branch visit navigation excludes Waiter, Barista and Kitchen only', () => {
@@ -361,4 +440,3 @@ test('only the main dashboard is marked as the page allowed to mount the notific
   assert.match(source, /renderZamSidebar\('reports-monitor'/);
   assert.doesNotMatch(source, /id="notif-bell-slot"/);
 });
-
