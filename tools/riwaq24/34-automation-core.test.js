@@ -75,6 +75,26 @@ test('midnight grace uses the original occurrence date for reads and deduplicati
     'task-time reminders must not be skipped when there are no email schedule rows');
 });
 
+test('supervisor reminders use the configured shift or the active Riyadh shift and team-level completion', async () => {
+  const { operationalShiftAtRiyadhTime, profileMatchesReminderShift, riyadhClockDate, scheduledReminderShift } = await helpers();
+  const eveningNow = riyadhClockDate(new Date('2026-12-17T14:30:00.000Z')); // 17:30 Riyadh
+  assert.equal(operationalShiftAtRiyadhTime(eveningNow), 'Evening');
+  assert.equal(scheduledReminderShift(null, eveningNow), 'Evening');
+  assert.equal(scheduledReminderShift('Morning', eveningNow), 'Morning', 'a configured shift remains explicit');
+  assert.equal(profileMatchesReminderShift('Morning', null, 'Evening'), false);
+  assert.equal(profileMatchesReminderShift('Evening', null, 'Evening'), true);
+
+  const start = worker.indexOf("if (sch.report_type === 'supervisor_task_reminder')");
+  const end = worker.indexOf('\n      if (scheduleOk)', start);
+  assert.ok(start >= 0 && end > start, 'supervisor reminder block must exist');
+  const supervisorBlock = worker.slice(start, end);
+  assert.match(supervisorBlock, /scheduledReminderShift\(sch\.shift_type, now\)/);
+  assert.match(supervisorBlock, /buildPendingBranchShiftTasks\(allTemplates, logsForScheduledWork/);
+  assert.match(supervisorBlock, /branchId: sup\.branch_id, shiftType: reminderShift, date: scheduleDate/);
+  assert.doesNotMatch(supervisorBlock, /buildPendingEmployeeTasks/,
+    'a supervisor reminder should recognize matching completed work by any teammate');
+});
+
 test('recipient-RPC cache refresh migration only notifies PostgREST to reload its schema', () => {
   assert.match(postgrestRefreshMigration, /NOTIFY pgrst, 'reload schema';/i);
   assert.doesNotMatch(postgrestRefreshMigration, /INSERT|UPDATE|DELETE|CREATE POLICY|DROP POLICY/i);

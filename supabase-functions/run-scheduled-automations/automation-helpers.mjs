@@ -13,12 +13,24 @@ function riyadhDateParts(value) {
   };
 }
 
+export function riyadhClockDate(value = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Riyadh', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23'
+  }).formatToParts(value);
+  const out = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return new Date(Date.UTC(
+    Number(out.year), Number(out.month) - 1, Number(out.day),
+    Number(out.hour), Number(out.minute), Number(out.second), value.getUTCMilliseconds()
+  ));
+}
+
 export function isPostMidnightTimeMatch(sendTime, current) {
   const [hour, minute] = String(sendTime ?? '').split(':').slice(0, 2).map(Number);
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) return false;
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute > 59) return false;
 
   const targetMinutes = hour * 60 + minute;
-  const currentMinutes = current.getHours() * 60 + current.getMinutes();
+  const currentMinutes = current.getUTCHours() * 60 + current.getUTCMinutes();
   const difference = currentMinutes - targetMinutes;
   const elapsedAfterMidnight = difference + 1440;
   return difference < 0 && targetMinutes >= 1433 && currentMinutes <= 7
@@ -27,8 +39,8 @@ export function isPostMidnightTimeMatch(sendTime, current) {
 
 export function timeMatches(sendTime, current) {
   const [hour, minute] = String(sendTime ?? '').split(':').slice(0, 2).map(Number);
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) return false;
-  const difference = (current.getHours() * 60 + current.getMinutes()) - (hour * 60 + minute);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute > 59) return false;
+  const difference = (current.getUTCHours() * 60 + current.getUTCMinutes()) - (hour * 60 + minute);
   // Keep the existing ±7-minute window and allow its post-midnight portion
   // for late-night schedules, but never run a new-day schedule early.
   return Math.abs(difference) <= 7 || isPostMidnightTimeMatch(sendTime, current);
@@ -39,6 +51,27 @@ export function scheduledDateForTime(sendTime, current, currentDate) {
   const date = new Date(`${currentDate}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() - 1);
   return date.toISOString().slice(0, 10);
+}
+
+export function operationalShiftAtRiyadhTime(current) {
+  if (!(current instanceof Date) || !Number.isFinite(current.getTime())) return null;
+  const currentMinutes = current.getUTCHours() * 60 + current.getUTCMinutes();
+  if (currentMinutes >= 330 && currentMinutes < 930) return 'Morning';
+  if (currentMinutes >= 930 || currentMinutes < 150) return 'Evening';
+  return null;
+}
+
+export function scheduledReminderShift(configuredShift, current) {
+  return configuredShift === 'Morning' || configuredShift === 'Evening'
+    ? configuredShift
+    : operationalShiftAtRiyadhTime(current);
+}
+
+export function profileMatchesReminderShift(profileShift, configuredShift, reminderShift) {
+  if (reminderShift !== 'Morning' && reminderShift !== 'Evening') return false;
+  if (profileShift === 'Both' || profileShift === reminderShift) return true;
+  const hasConfiguredShift = configuredShift === 'Morning' || configuredShift === 'Evening';
+  return !hasConfiguredShift && (profileShift == null || profileShift === '');
 }
 
 export function isScheduledChecklistTask(task, date = new Date()) {
@@ -252,6 +285,23 @@ export function buildPendingEmployeeTasks(templates, logs, employee, {
       );
       if (!complete) pending.push({ task, shiftType: shift });
     }
+  }
+  return pending;
+}
+
+export function buildPendingBranchShiftTasks(templates, logs, {
+  branchId, shiftType, date, categories = null
+} = {}) {
+  if (!branchId || !SHIFTS.includes(shiftType)) return [];
+  const assignedCategories = Array.isArray(categories) && categories.length ? categories : null;
+  const pending = [];
+  for (const task of templates || []) {
+    if (!taskMatchesBranchAndShift(task, branchId, shiftType, date)) continue;
+    if (assignedCategories && !assignedCategories.includes(task.category)) continue;
+    const complete = (logs || []).some(log =>
+      logMatchesTaskOccurrence(log, task, { branchId, shiftType, date }) && isChecklistComplete(log.status)
+    );
+    if (!complete) pending.push({ task, shiftType });
   }
   return pending;
 }

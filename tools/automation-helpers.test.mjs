@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  buildPendingBranchShiftTasks,
   buildBranchPerformanceKpis,
   buildChecklistShiftSummary,
   buildPendingEmployeeTasks,
@@ -10,7 +11,11 @@ import {
   isChecklistComplete,
   isBranchOperational,
   isScheduledChecklistTask,
+  operationalShiftAtRiyadhTime,
+  profileMatchesReminderShift,
+  riyadhClockDate,
   scheduledDateForTime,
+  scheduledReminderShift,
   templateAppliesToBranch,
   timeMatches,
 } from '../supabase-functions/run-scheduled-automations/automation-helpers.mjs';
@@ -63,7 +68,7 @@ test('weekly recurrence supports multiple selected days and falls back to legacy
 test('scheduled time matching handles post-midnight grace without running next-day schedules early', () => {
   const atLocalTime = (hour, minute) => {
     const current = new Date(0);
-    current.setHours(hour, minute, 0, 0);
+    current.setUTCHours(hour, minute, 0, 0);
     return current;
   };
 
@@ -79,6 +84,31 @@ test('scheduled time matching handles post-midnight grace without running next-d
   const retryOccurrence = scheduledDateForTime('23:58', atLocalTime(0, 3), '2026-11-25');
   assert.equal(firstRunOccurrence, '2026-11-24');
   assert.equal(retryOccurrence, firstRunOccurrence, 'the 00:03 retry must reuse the prior date as its dedupe key');
+});
+
+test('blank reminder schedules use the current operational Riyadh shift and honor explicit shifts', () => {
+  const at = iso => riyadhClockDate(new Date(iso));
+  const at1329 = at('2026-12-17T10:29:00.000Z');
+  const at1724 = at('2026-12-17T14:24:00.000Z');
+
+  assert.equal(at1329.toISOString(), '2026-12-17T13:29:00.000Z');
+  assert.equal(operationalShiftAtRiyadhTime(at1329), 'Morning');
+  assert.equal(scheduledReminderShift(null, at1329), 'Morning');
+  assert.equal(operationalShiftAtRiyadhTime(at1724), 'Evening');
+  assert.equal(scheduledReminderShift('', at1724), 'Evening');
+  assert.equal(scheduledReminderShift('Morning', at1724), 'Morning', 'a configured shift remains explicit');
+  assert.equal(operationalShiftAtRiyadhTime(at('2026-12-17T02:29:00.000Z')), null, '05:29 is before opening');
+  assert.equal(operationalShiftAtRiyadhTime(at('2026-12-17T02:30:00.000Z')), 'Morning', '05:30 opens the morning shift');
+  assert.equal(operationalShiftAtRiyadhTime(at('2026-12-17T12:29:00.000Z')), 'Morning', '15:29 is still morning');
+  assert.equal(operationalShiftAtRiyadhTime(at('2026-12-17T12:30:00.000Z')), 'Evening', '15:30 starts evening');
+  assert.equal(operationalShiftAtRiyadhTime(at('2026-12-17T23:29:00.000Z')), 'Evening', '02:29 remains in evening');
+  assert.equal(operationalShiftAtRiyadhTime(at('2026-12-17T23:30:00.000Z')), null, '02:30 closes the branch day');
+  assert.equal(operationalShiftAtRiyadhTime(at('2026-12-17T01:00:00.000Z')), null, '04:00 is outside branch hours');
+  assert.equal(profileMatchesReminderShift('Morning', null, 'Evening'), false);
+  assert.equal(profileMatchesReminderShift('Evening', null, 'Evening'), true);
+  assert.equal(profileMatchesReminderShift('Both', null, 'Evening'), true);
+  assert.equal(profileMatchesReminderShift(null, null, 'Evening'), true, 'legacy unassigned profiles follow the active shift');
+  assert.equal(profileMatchesReminderShift(null, 'Evening', 'Evening'), false, 'explicit schedules preserve assigned-shift filtering');
 });
 
 test('summary splits Both tasks by shift and counts only matching completed logs', () => {
@@ -160,6 +190,27 @@ test('a delivered report without numeric sales remains delivered while sales sta
   assert.equal(stats.salesReportCount, 0);
 });
 
+test('a morning report remains at zero checklist completions when only evening logs exist', () => {
+  const tasks = [
+    baseTask({ id: 'morning-task', shift_type: 'Morning' }),
+    baseTask({ id: 'evening-task', shift_type: 'Evening' }),
+  ];
+  const logs = [
+    { template_id: 'evening-task', branch_id: branchId, execution_date: date, shift_type: 'Evening', executed_by: 'waiter-1', status: 'Completed' },
+  ];
+  const reports = [
+    { branch_id: branchId, report_date: date, shift_type: 'Morning', total_sales: 0 },
+  ];
+
+  const stats = buildBranchPerformanceKpis(tasks, logs, reports, { branchId, shiftTypes: ['Morning', 'Evening'], date });
+  assert.equal(stats.reportShifts[0].submitted, true);
+  assert.deepEqual(stats.checklistByShift, [
+    { shiftType: 'Morning', total: 1, done: 0 },
+    { shiftType: 'Evening', total: 1, done: 1 },
+  ]);
+  assert.equal(stats.checklist.done, 1, 'the aggregate can count the evening log without attributing it to morning');
+});
+
 test('duplicate reports use the newest created_at, break ties by lowest ID, and do not inflate sales or report totals', () => {
   const reports = [
     { id: 'z-later-id', branch_id: branchId, report_date: date, shift_type: 'Morning', total_sales: 700, created_at: '2026-11-16T10:00:00Z' },
@@ -199,6 +250,31 @@ test('pending tasks require the employee, branch, shift, category and a complete
   assert.deepEqual(pending.map(row => row.task.id), ['pending']);
   assert.equal(pending[0].shiftType, 'Morning');
   assert.deepEqual(buildPendingEmployeeTasks([tasks.find(task => task.id === 'other-branch')], logs, employee, { branchId, date }), []);
+});
+
+test('supervisor pending tasks use shared completion only for the exact branch, date, shift and category', () => {
+  const tasks = [
+    baseTask({ id: 'done-by-teammate' }),
+    baseTask({ id: 'still-pending' }),
+    baseTask({ id: 'both-shifts', shift_type: 'Both' }),
+    baseTask({ id: 'evening-only', shift_type: 'Evening' }),
+    baseTask({ id: 'other-branch', branch_id: 'branch-2' }),
+    baseTask({ id: 'other-category', category: 'البار' }),
+  ];
+  const logs = [
+    { template_id: 'done-by-teammate', branch_id: branchId, execution_date: date, shift_type: 'Morning', executed_by: 'waiter-9', status: 'Completed' },
+    { template_id: 'still-pending', branch_id: branchId, execution_date: date, shift_type: 'Morning', executed_by: 'waiter-9', status: 'flagged' },
+    { template_id: 'still-pending', branch_id: branchId, execution_date: '2026-11-15', shift_type: 'Morning', executed_by: 'waiter-9', status: 'Completed' },
+    { template_id: 'both-shifts', branch_id: branchId, execution_date: date, shift_type: 'Morning', executed_by: 'waiter-9', status: 'Completed' },
+    { template_id: 'both-shifts', branch_id: branchId, execution_date: date, shift_type: 'Evening', executed_by: 'waiter-9', status: 'flagged' },
+    { template_id: 'evening-only', branch_id: branchId, execution_date: date, shift_type: 'Morning', executed_by: 'waiter-9', status: 'Completed' },
+    { template_id: 'other-branch', branch_id: 'branch-2', execution_date: date, shift_type: 'Morning', executed_by: 'waiter-9', status: 'Completed' },
+  ];
+
+  const morning = buildPendingBranchShiftTasks(tasks, logs, { branchId, shiftType: 'Morning', date, categories: ['الصالة'] });
+  const evening = buildPendingBranchShiftTasks(tasks, logs, { branchId, shiftType: 'Evening', date, categories: ['الصالة'] });
+  assert.deepEqual(morning.map(row => row.task.id), ['still-pending']);
+  assert.deepEqual(evening.map(row => row.task.id), ['both-shifts', 'evening-only']);
 });
 
 test('Both-shift employees see separate occurrences; a morning completion does not close evening', () => {

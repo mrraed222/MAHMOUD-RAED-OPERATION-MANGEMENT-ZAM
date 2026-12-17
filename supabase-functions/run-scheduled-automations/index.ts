@@ -1,12 +1,6 @@
 // كل الاستعلامات عبر REST مباشرة بمفتاح service_role.
 // @ts-ignore ملف المساعد محلي ويُضمّن مع دالة Supabase عند النشر.
-import { authorizeAutomationRequest, buildBranchPerformanceKpis, buildChecklistShiftSummary, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, scheduledDateForTime, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
-
-function riyadhNow() {
-  const now = new Date()
-  const utc = now.getTime() + now.getTimezoneOffset() * 60000
-  return new Date(utc + 3 * 3600000)
-}
+import { authorizeAutomationRequest, buildBranchPerformanceKpis, buildChecklistShiftSummary, buildPendingBranchShiftTasks, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, profileMatchesReminderShift, riyadhClockDate, scheduledDateForTime, scheduledReminderShift, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
 
 // ============ وصول قاعدة البيانات عبر REST ============
 const SB_URL = Deno.env.get('SUPABASE_URL') || ''
@@ -266,7 +260,7 @@ Deno.serve(async (req: Request) => {
 
   try {
     const resendKey = Deno.env.get('RESEND_API_KEY')
-    const now = riyadhNow()
+    const now = riyadhClockDate(new Date())
     const today = now.toISOString().split('T')[0]
     const yesterdayDate = new Date(`${today}T00:00:00.000Z`)
     yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1)
@@ -473,13 +467,14 @@ Deno.serve(async (req: Request) => {
 
       // ============ تذكير الموظف بمهامه غير المنفذة (موجّه: فرعه + فئاته + وردية الموظف) ============
       if (sch.report_type === 'employee_task_reminder') {
+        const reminderShift = scheduledReminderShift(sch.shift_type, now)
         let staff = staffProfiles.filter((p: any) => ['Barista', 'Waiter', 'Kitchen'].includes(p.role) && isBranchActive(p.branch_id))
         if (sch.branch_id) staff = staff.filter((p: any) => p.branch_id === sch.branch_id)
-        if (sch.shift_type && sch.shift_type !== 'Both') staff = staff.filter((p: any) => p.shift_type === 'Both' || p.shift_type === sch.shift_type)
+        staff = staff.filter((p: any) => profileMatchesReminderShift(p.shift_type, sch.shift_type, reminderShift))
 
         for (const emp of staff) {
           const pending = buildPendingEmployeeTasks(allTemplates, logsForScheduledWork, emp, {
-            branchId: emp.branch_id, shiftType: sch.shift_type && sch.shift_type !== 'Both' ? sch.shift_type : null, date: scheduleDate, categories: employeeCategories(emp)
+            branchId: emp.branch_id, shiftType: reminderShift, date: scheduleDate, categories: employeeCategories(emp)
           })
           if (!pending.length) continue
 
@@ -497,21 +492,20 @@ Deno.serve(async (req: Request) => {
 
       // ============ تذكير المشرف بمهامه وتقريره ============
       if (sch.report_type === 'supervisor_task_reminder') {
+        const reminderShift = scheduledReminderShift(sch.shift_type, now)
         let supervisors = staffProfiles.filter((p: any) => p.role === 'Supervisor' && isBranchActive(p.branch_id))
         if (sch.branch_id) supervisors = supervisors.filter((p: any) => p.branch_id === sch.branch_id)
-        if (sch.shift_type && sch.shift_type !== 'Both') supervisors = supervisors.filter((p: any) => p.shift_type === 'Both' || p.shift_type === sch.shift_type)
+        supervisors = supervisors.filter((p: any) => profileMatchesReminderShift(p.shift_type, sch.shift_type, reminderShift))
 
         const reportedBranches = new Set(reportsOnScheduleDate.map((r: any) => `${r.branch_id}|${r.shift_type}`))
         for (const sup of supervisors) {
-          const shifts = sch.shift_type === 'Morning' || sch.shift_type === 'Evening'
-            ? [sch.shift_type]
-            : (sup.shift_type === 'Both' ? ['Morning', 'Evening'] : [sup.shift_type])
+          const shifts = reminderShift ? [reminderShift] : []
           const supervisorCategories = categoriesByProfile[sup.id]?.length
             ? categoriesByProfile[sup.id]
             : [...new Set(allTemplates.filter((t: any) => templateAppliesToBranch(t, sup.branch_id)).map((t: any) => t.category).filter(Boolean))]
-          const pending = shifts.flatMap((shift: string) => buildPendingEmployeeTasks(allTemplates, logsForScheduledWork, sup, {
-            branchId: sup.branch_id, shiftType: shift, date: scheduleDate, categories: supervisorCategories
-          }))
+          const pending = reminderShift ? buildPendingBranchShiftTasks(allTemplates, logsForScheduledWork, {
+            branchId: sup.branch_id, shiftType: reminderShift, date: scheduleDate, categories: supervisorCategories
+          }) : []
           const missingReportShifts = shifts.filter((shift: string) => !reportedBranches.has(`${sup.branch_id}|${shift}`))
           if (!pending.length && !missingReportShifts.length) continue
 
