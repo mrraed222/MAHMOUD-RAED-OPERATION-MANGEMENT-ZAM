@@ -60,7 +60,7 @@ const pdfBytes = await buildDailyReportPdf({
   branchName: 'زام الرئيسي',
   waste: [{ item_name: 'قهوة', quantity: 0.5, unit: 'كجم', reason: 'تالف' }],
   issues: [{ description: longIssue, priority: 'عالية', action_taken: 'تم فتح بلاغ' }],
-  reviews: [{ review_type: 'negative', comment_text: longReview }],
+  reviews: [{ review_type: 'negative', comment_text: `${longReview} شكوى العميل المعلقة` }],
   technicalIssues: [
     { id: 'issue-1', report_id: '30000000-0000-4000-8000-000000000001', title: 'عطل الشاشة', description: 'تحتاج إلى صيانة', source: 'manual', priority: 'high', status: 'open', created_at: 'وقت البلاغ', resolved_at: null, internal_comment: 'INTERNAL_COMMENT_SECRET_MARKER' },
     { id: 'issue-historical', report_id: null, title: 'بلاغ تاريخي يجب استبعاده', description: 'غير مرتبط' },
@@ -79,9 +79,10 @@ assert.ok(measured.includes('المشرف: محمود شريف'), 'the logical A
 assert.ok(drawn.some(item => item.text === 'المشرف: محمود شريف'), 'the same logical Arabic line should be passed to jsPDF for drawing');
 assert.ok(drawn.length > 10 && drawn.every(item => item.options.align === 'right'), 'all report text should be right-aligned');
 const outputText = drawn.map(item => item.text).join(' ');
-for (const expected of ['تقرير الوردية اليومية', 'محمود شريف', 'زام الرئيسي', 'إجمالي المبيعات', 'قهوة', 'تأخر صيانة الثلاجة', 'MARKER_AFTER_900', 'MARKER_AFTER_12000', 'App A', 'المشاكل التقنية', 'عطل الشاشة']) {
+for (const expected of ['تقرير الوردية اليومية', 'محمود شريف', 'زام الرئيسي', 'إجمالي المبيعات', 'قهوة', 'تأخر صيانة الثلاجة', 'MARKER_AFTER_900', 'MARKER_AFTER_12000', 'App A', 'المشاكل التقنية', 'عطل الشاشة', 'تقييمات العملاء والشكاوى', 'شكوى العميل المعلقة']) {
   assert.ok(outputText.includes(expected), `PDF should include ${expected}`);
 }
+assert.ok(outputText.indexOf('المشاكل التقنية') < outputText.indexOf('تقييمات العملاء والشكاوى'), 'technical issues and customer complaints must remain in separate PDF sections');
 assert.ok(!outputText.includes('INTERNAL_COMMENT_SECRET_MARKER'), 'PDF must never expose a technical-issue internal comment');
 assert.ok(!outputText.includes('بلاغ تاريخي يجب استبعاده'), 'the PDF must exclude unlinked historical technical issues');
 assert.ok(!outputText.includes('بلاغ تقرير آخر يجب استبعاده'), 'the PDF must exclude issues linked to another report');

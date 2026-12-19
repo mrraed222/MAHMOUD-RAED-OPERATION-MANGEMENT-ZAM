@@ -96,6 +96,6 @@ assert.match(ui, /id="download-saved-report"/);
 assert.match(ui, /attachSavedReportPdf\(mailResult\.pdf_base64, mailResult\.pdf_filename\)/);
 assert.match(ui, /download\.click\(\)/, 'a generated report PDF must start downloading immediately, with the visible link as fallback');
 assert.match(ui, /بدأ تنزيل PDF تلقائيًا/, 'the completion message must tell the supervisor that automatic PDF download was started');
-assert.match(ui, /savedReportPrintSnapshot = printSnapshot/);
+assert.match(ui, /savedReportPrintSnapshot = \{ \.\.\.printSnapshot, reportId: String\(report\.id\) \}/);
 
 console.log('send-report-copy function integration static checks: passed');

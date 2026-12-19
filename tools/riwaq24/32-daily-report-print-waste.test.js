@@ -7,6 +7,7 @@ const weeklyMetrics = require('../../assets/weekly-report-metrics.js');
 const page = fs.readFileSync(path.join(__dirname, '../../daily-report/index.html'), 'utf8');
 const checklistFn = page.slice(page.indexOf('async function getSavedReportChecklistSummary'), page.indexOf('async function printSavedReport()'));
 const printFn = page.slice(page.indexOf('async function printSavedReport()'), page.indexOf('function attachSavedReportPdf'));
+const technicalLookupFn = page.slice(page.indexOf('async function getSavedReportTechnicalIssues'), page.indexOf('async function printSavedReport()'));
 const saveFn = page.slice(page.indexOf("const wasteInputRows ="), page.indexOf("const reviewRows = collectRows('google-table'"));
 
 test('saved shift report print leads with ZAM branding and requested identity then sales order', () => {
@@ -20,6 +21,20 @@ test('saved shift report print leads with ZAM branding and requested identity th
   assert.match(printFn, /ملخص الهدر[\s\S]*مشكلات الوردية والإجراءات[\s\S]*تقييمات العملاء والشكاوى/);
   assert.match(printFn, /حصيلة تنفيذ قائمة التحقق/);
   assert.match(printFn, /escapeReportPrintText|const esc = escapeReportPrintText/);
+});
+
+test('saved shift print keeps technical issues, shift issues, and customer complaints in separate sections', () => {
+  assert.match(page, /savedReportPrintSnapshot = \{ \.\.\.printSnapshot, reportId: String\(report\.id\) \}/);
+  assert.match(technicalLookupFn, /\.from\('technical_issues'\)[\s\S]*?\.select\('id,report_id,title,description,source,priority,status,created_at,resolved_at'\)[\s\S]*?\.eq\('report_id', exactReportId\)/,
+    'the fallback PDF must fetch only safe technical-issue fields linked to the exact saved report');
+  assert.doesNotMatch(technicalLookupFn, /internal_comment/, 'internal follow-up comments must stay out of the PDF query');
+  assert.match(printFn, /const technicalSectionHtml = `\<section class="section"><h2>المشاكل التقنية<\/h2>/);
+  assert.match(printFn, /مشكلات الشفت/);
+  assert.match(printFn, /شكاوى العملاء/);
+  assert.match(printFn, /بلاغات تقنية/);
+  assert.match(printFn, /technicalIssuesLoadFailed \? '—' : technicalIssues\.length/);
+  assert.match(printFn, /\.replace\('<section class="section"><h2>تقييمات العملاء والشكاوى<\/h2>', `\$\{technicalSectionHtml\}/,
+    'the technical section must be inserted independently from customer reviews and complaints');
 });
 
 test('saved shift print includes a permission-scoped checklist summary for the exact branch/date/shift', () => {

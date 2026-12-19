@@ -222,7 +222,7 @@ export async function buildDailyReportPdf({
     y += 5;
   }
 
-  addSection('تقييمات العملاء');
+  addSection('تقييمات العملاء والشكاوى');
   if (!reviews.length) addWrapped('لا توجد تقييمات عملاء مضافة.');
   for (const row of reviews) {
     const kind = row.review_type === 'positive' ? 'إيجابي' : row.review_type === 'negative' ? 'سلبي' : cleanText(row.review_type);

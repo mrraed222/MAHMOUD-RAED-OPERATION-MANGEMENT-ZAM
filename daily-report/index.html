@@ -609,6 +609,26 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
                 hourlyTemplateCount: compliance.hourlyTemplateCount || 0,
             };
         }
+
+        async function getSavedReportTechnicalIssues(reportId) {
+            const exactReportId = String(reportId || '');
+            if (!exactReportId) throw new Error('Saved report ID is unavailable.');
+            const pageSize = 1000;
+            const technicalIssues = [];
+            for (let from = 0; ; from += pageSize) {
+                const { data, error } = await zamClient.from('technical_issues')
+                    .select('id,report_id,title,description,source,priority,status,created_at,resolved_at')
+                    .eq('report_id', exactReportId)
+                    .order('created_at', { ascending: true })
+                    .order('id', { ascending: true })
+                    .range(from, from + pageSize - 1);
+                if (error) throw error;
+                const page = Array.isArray(data) ? data : [];
+                technicalIssues.push(...page.filter(issue => String(issue.report_id) === exactReportId));
+                if (page.length < pageSize) return technicalIssues;
+            }
+        }
+
         async function printSavedReport() {
             if (!savedReportPrintSnapshot) return;
             const popup = window.open('', '_blank');
@@ -623,6 +643,13 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
             let checklistSummary = null;
             try { checklistSummary = await getSavedReportChecklistSummary(snapshot.report); }
             catch (checklistError) { console.error('Saved report checklist summary unavailable:', checklistError); }
+            let technicalIssues = [];
+            let technicalIssuesLoadFailed = false;
+            try { technicalIssues = await getSavedReportTechnicalIssues(snapshot.reportId); }
+            catch (technicalIssuesError) {
+                technicalIssuesLoadFailed = true;
+                console.error('Saved report technical issues unavailable:', technicalIssuesError);
+            }
             if (popup.closed) return;
             const report = snapshot.report;
             const esc = escapeReportPrintText;
@@ -634,6 +661,10 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
             const wasteRows = rows(snapshot.waste, item => `<td>${esc(item.item_name || '—')}</td><td>${esc(item.quantity)} ${esc(item.unit)}</td><td>${esc(item.reason || '—')}</td>`, 'لا يوجد هدر مسجل.', ['الصنف', 'الكمية', 'السبب والتفصيل']);
             const issueRows = rows(snapshot.issues, item => `<td>${esc(item.issue_type || '—')}</td><td>${esc(item.description || '—')}</td><td>${esc(item.priority || '—')}</td><td>${esc(item.action_taken || '—')}</td>`, 'لا توجد مشكلات مسجلة.', ['النوع', 'المشكلة', 'الأولوية', 'الإجراء']);
             const reviewRows = rows(snapshot.reviews, item => `<td>${esc(item.review_type === 'positive' ? 'إيجابي' : item.review_type === 'negative' ? 'سلبي' : item.review_type || '—')}</td><td>${esc(item.comment_text || '—')}</td><td>${esc(item.status || '—')}</td><td>${esc(item.owner || '—')}</td><td>${esc(item.action_taken || '—')}</td>`, 'لا توجد تقييمات أو شكاوى مضافة.', ['النوع', 'التعليق', 'الحالة', 'المسؤول', 'الإجراء']);
+            const technicalRows = technicalIssuesLoadFailed
+                ? '<p class="empty">تعذّر تحميل البلاغات التقنية لهذا التقرير.</p>'
+                : rows(technicalIssues, item => `<td>${esc(item.title || '—')}</td><td>${esc(item.description || '—')}</td><td>${esc(item.source === 'fridge' ? 'تلقائي من الثلاجات' : item.source === 'manual' ? 'بلاغ يدوي' : item.source || '—')}</td><td>${esc(item.priority || '—')}</td><td>${esc(item.status === 'resolved' ? 'تم الحل' : item.status === 'open' ? 'مفتوح' : item.status || '—')}</td><td>${esc(item.created_at || '—')}</td><td>${esc(item.resolved_at || '—')}</td>`, 'لا توجد بلاغات تقنية مرتبطة بهذا التقرير.', ['العنوان', 'الوصف الأصلي', 'المصدر', 'الأولوية', 'الحالة', 'وقت التسجيل', 'وقت الحل']);
+            const technicalSectionHtml = `<section class="section"><h2>المشاكل التقنية</h2>${technicalRows}</section>`;
             const checklistHtml = checklistSummary
                 ? `<section class="section"><h2>ملخص التشيك ليست</h2><div class="cards"><div class="card"><b>المهام المجدولة غير الساعية المنفذة</b><strong>${checklistSummary.nonHourlyCompleted.toLocaleString('ar-SA')} من ${checklistSummary.nonHourlyExpected.toLocaleString('ar-SA')}</strong></div><div class="card"><b>المهام غير الساعية غير المنفذة</b><strong>${checklistSummary.nonHourlyPending.toLocaleString('ar-SA')}</strong></div><div class="card"><b>المهام الساعية المسجلة صراحةً</b><strong>${checklistSummary.hourlyCompleted.toLocaleString('ar-SA')} منفذة · ${checklistSummary.hourlyNotPerformed.toLocaleString('ar-SA')} غير منفذة</strong></div></div><p class="note">الحصيلة الأساسية تحسب المهام المجدولة غير الساعية لهذا الفرع والتاريخ والوردية. الحالات الساعية تعرض ما سُجل صراحةً فقط؛ لا يُفترض أن غياب سجل يعني عدم التنفيذ.${checklistSummary.hourlyTemplateCount ? ` استُبعدت ${checklistSummary.hourlyTemplateCount.toLocaleString('ar-SA')} قوالب ساعية من إجمالي المهام المجدولة.` : ''}</p></section>`
                 : '<section class="section"><h2>ملخص التشيك ليست</h2><p class="empty">تعذر عرض الأرقام ضمن صلاحيات الجلسة الحالية أو تعذر تحميل السجلات.</p></section>';
@@ -668,7 +699,9 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
               @media print { body { margin: 0 !important; background: #fff !important; } .brand, .meta div, .card, .section { box-shadow: none !important; } .section { break-inside: auto; } .meta div, .card { break-inside: avoid; page-break-inside: avoid; } }
             </style>`;
             const printHtmlWithChecklist = printHtml.replace('</style>', printCss + '</style>')
+                .replace(/<div class="card"><b>المشكلات والشكاوى<\/b><strong>.*?<\/strong><\/div>/, `<div class="card"><b>مشكلات الشفت</b><strong>${snapshot.issues.length}</strong></div><div class="card"><b>شكاوى العملاء</b><strong>${snapshot.reviews.filter(item => item.review_type === 'negative').length}</strong></div><div class="card"><b>بلاغات تقنية</b><strong>${technicalIssuesLoadFailed ? '—' : technicalIssues.length}</strong></div>`)
                 .replace('<section class="section"><h2>مشكلات الوردية والإجراءات</h2>', `${checklistHtml}<section class="section"><h2>مشكلات الوردية والإجراءات</h2>`)
+                .replace('<section class="section"><h2>تقييمات العملاء والشكاوى</h2>', `${technicalSectionHtml}<section class="section"><h2>تقييمات العملاء والشكاوى</h2>`)
                 .replace('<p class="note">تُعرض بيانات هذا التقرير المحفوظ فقط. لا تتوفر في سجل التقرير اليومي الحالي حصيلة تنفيذ قائمة التحقق.</p>', '');
             popup.document.write(printHtmlWithChecklist);
             popup.document.close();
@@ -882,7 +915,7 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
                 // خزّن حارس التكرار قبل انتظار البريد؛ ففشله لا يلغي التقرير المحفوظ.
                 existingReportGuards.set(submissionKey, String(report.id));
                 try { sessionStorage.setItem('zamDailyReportExisting:' + submissionKey, String(report.id)); } catch (_) {}
-                savedReportPrintSnapshot = printSnapshot;
+                savedReportPrintSnapshot = { ...printSnapshot, reportId: String(report.id) };
                 document.getElementById('saved-report-actions').classList.remove('hidden');
                 document.getElementById('report-submit-status').textContent = 'تم حفظ التقرير. جارٍ إرسال نسخة PDF إلى الإدارة والمشرف.';
 

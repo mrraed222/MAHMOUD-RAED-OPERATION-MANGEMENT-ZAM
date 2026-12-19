@@ -32,7 +32,7 @@ test('auth, owner redirect, branch lifecycle, duplicate guard, payload and saved
   assert.match(source, /zamDailyReportPartial:/);
   assert.match(source, /duplicateReport/);
   assert.match(source, /partialSubmission = \{ key: submissionKey, reportId: String\(partialReportId\) \}/);
-  assert.match(source, /savedReportPrintSnapshot = printSnapshot/);
+  assert.match(source, /savedReportPrintSnapshot = \{ \.\.\.printSnapshot, reportId: String\(report\.id\) \}/);
   assert.match(source, /id="saved-report-actions"/);
   assert.match(source, /تم حفظ التقرير، لكن تعذر تأكيد البريد/);
 });
