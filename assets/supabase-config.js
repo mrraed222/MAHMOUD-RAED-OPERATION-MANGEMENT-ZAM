@@ -113,8 +113,8 @@ const ZAM_NAV_ITEMS = [
     { key: 'supervisor-dashboard', label: 'داشبورد الفرع', icon: 'space_dashboard', href: 'supervisor-dashboard/index.html', roles: ['Supervisor', 'Manager'], perm: null },
     { key: 'manage-templates', label: 'إدارة قوائم التحقق', icon: 'edit_note', href: 'manage-templates/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: 'can_manage_templates' },
     { key: 'daily-report', label: 'التقارير اليومية', icon: 'assignment', href: 'daily-report/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: null },
-    { key: 'reports-log', label: 'سجل التقارير', icon: 'assessment', href: 'reports-log/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: null, managerPerm: 'can_view_analytics' },
-    { key: 'checklist-logs', label: 'سجل التشيك ليست بالصور', icon: 'photo_library', href: 'checklist-logs/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: 'can_view_all_reports', managerPerm: 'can_view_checklist_logs', supervisorPerm: null },
+    { key: 'reports-log', label: 'سجل التقارير', icon: 'assessment', href: 'reports-log/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: null, managerPerm: 'can_view_analytics', supervisorScopePerm: 'can_view_daily_reports' },
+    { key: 'checklist-logs', label: 'سجل التشيك ليست بالصور', icon: 'photo_library', href: 'checklist-logs/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: 'can_view_all_reports', managerPerm: 'can_view_checklist_logs', supervisorPerm: null, supervisorScopePerm: 'can_view_checklist_logs' },
     { key: 'reports-monitor', label: 'متابعة التقارير', icon: 'fact_check', href: 'reports-monitor/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: 'can_view_all_reports', managerPerm: 'can_view_daily_checklist_summary' },
     { key: 'analytics', label: 'داشبورد التحليلات', icon: 'insights', href: 'analytics/index.html', roles: ['Owner', 'Admin', 'Manager', 'Supervisor'], perm: 'can_view_all_reports', managerPerm: 'can_view_analytics' },
     { key: 'weekly-report', label: 'التقرير الأسبوعي', icon: 'summarize', href: 'weekly-report/index.html', roles: ['Owner'], perm: null },
@@ -142,6 +142,28 @@ const ZAM_OWNER_NAV_KEYS = new Set([
     'employee-profile',
 ]);
 
+function filterZamNavItems(role, permsRow = {}, supervisorReportScope = null) {
+    return ZAM_NAV_ITEMS.filter(i => {
+        if (role === 'Owner') return ZAM_OWNER_NAV_KEYS.has(i.key);
+        if (!i.roles.includes(role)) return false;
+        if (role === 'Supervisor' && i.supervisorScopePerm) {
+            return supervisorReportScope?.[i.supervisorScopePerm] === true;
+        }
+        if (i.key === 'inventory-requests' && role === 'Supervisor') return true;
+        const requiredPerm = role === 'Manager' && i.managerPerm ? i.managerPerm : role === 'Supervisor' && Object.prototype.hasOwnProperty.call(i, 'supervisorPerm') ? i.supervisorPerm : i.perm;
+        if (requiredPerm) {
+            return !!(permsRow && permsRow[requiredPerm]);
+        }
+        return true;
+    });
+}
+
+function zamSidebarItemLabel(item, role) {
+    if (item.key === 'daily-report' && role === 'Supervisor') return 'تقرير مشرف الشفت';
+    if (item.key === 'supervisor-checklist' && role === 'Supervisor') return 'مهام المشرف';
+    return item.label;
+}
+
 async function renderZamSidebar(activeKey, role, pathPrefix = '../') {
     window.__zamActiveSidebarKey = activeKey;
     const sessionProfile = ZamSession.get();
@@ -155,22 +177,21 @@ async function renderZamSidebar(activeKey, role, pathPrefix = '../') {
         const { data } = await zamClient.from('admin_permissions').select('*').eq('profile_id', sessionProfile.id).maybeSingle();
         permsRow = data || {};
     }
-
-    // فلترة: المالك يرى كل شيء، غيره يفحص الدور + الصلاحية المطلوبة
-    const items = ZAM_NAV_ITEMS.filter(i => {
-        if (role === 'Owner') return ZAM_OWNER_NAV_KEYS.has(i.key);
-        if (!i.roles.includes(role)) return false;
-        if (i.key === 'inventory-requests' && role === 'Supervisor') return true;
-        const requiredPerm = role === 'Manager' && i.managerPerm ? i.managerPerm : role === 'Supervisor' && Object.prototype.hasOwnProperty.call(i, 'supervisorPerm') ? i.supervisorPerm : i.perm;
-        if (requiredPerm) {
-            return !!(permsRow && permsRow[requiredPerm]);
+    let supervisorReportScope = null;
+    if (role === 'Supervisor') {
+        try {
+            supervisorReportScope = await ZamAPI.getSupervisorReportScope(sessionProfile.id);
+        } catch (error) {
+            console.error('تعذر تحميل نطاق قراءة المشرف للقائمة:', error);
         }
-        return true;
-    });
+    }
+
+    // فلترة: المالك يرى ما في قائمته، وغيرُه يفحص الدور + الصلاحية المطلوبة.
+    const items = filterZamNavItems(role, permsRow, supervisorReportScope);
 
     const links = items.map(i => {
         const active = i.key === activeKey;
-        const label = i.key === 'daily-report' && role === 'Supervisor' ? 'تقرير مشرف الشفت' : i.label;
+        const label = zamSidebarItemLabel(i, role);
         const cls = active
             ? 'flex items-center gap-sm p-sm rounded-lg text-primary font-bold border-r-4 border-primary bg-surface-container transition-colors'
             : 'flex items-center gap-sm p-sm rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors group';
