@@ -41,6 +41,7 @@ assert.match(edge, /if \(!recipientRows\.length\)\s*\{/, 'send-time delivery nee
 assert.doesNotMatch(edge, /!recipientRows\.some\(\(row\) => row\.is_primary === true\)/,
   'a selected-scope primary need not be in scope for every other report');
 assert.doesNotMatch(edge, /\.in\('role', managementRoles\)/, 'do not send to every account with a broad role');
+assert.doesNotMatch(edge, /Deno\.env\.get\('RESEND_FROM'\)/, 'the live sender address remains fixed');
 assert.match(edge, /import \{ jsPDF \} from 'npm:jspdf@4\.2\.1'/);
 assert.doesNotMatch(edge, /bidi-shaper|pdf-lib|fontkit/, 'the Edge Function must not retain the failed PDF/fontkit shaping paths');
 assert.match(edge, /FONT_ASSET_URL = 'https:\/\/raw\.githubusercontent\.com\/mrraed222\/MAHMOUD-RAED-OPERATION-MANGEMENT-ZAM\/69c8cab2662f96eced304428b768c32c82e2d43f\/supabase\/functions\/send-report-copy\/assets\/ZamArabicSans-Regular\.ttf'/,
@@ -51,7 +52,12 @@ assert.match(edge, /crypto\.subtle\.digest\('SHA-256', bytes\)/);
 assert.doesNotMatch(edge, /Deno\.readFile\(new URL\('\.\/assets\/ZamArabicSans-Regular\.ttf'/);
 assert.match(edge, /fontBase64: base64\(arabicLatinFontBytes\)/);
 assert.match(edge, /if \(pdfBytes\.length > 15 \* 1024 \* 1024\)/, 'the generated attachment must be size-limited');
-assert.match(edge, /\.select\('\*,branches\(name\)'\)/, 'the report row and branch name should be loaded for the PDF');
+assert.match(edge, /\.select\('\*,branches\(name,opening_time,closing_time\)'\)/, 'branch hours should be available for the checklist summary');
+assert.match(edge, /import \{ buildChecklistSummary, buildShiftWindow \} from '\.\/checklist-summary\.mjs'/);
+assert.match(edge, /buildShiftWindow\(report\.report_date, shiftType, branchHours\)/);
+assert.match(edge, /\.eq\('branch_id', branchId\)\.gte\('execution_date', window\.dateFrom\)\.lte\('execution_date', window\.dateTo\)/,
+  'checklist logs must stay inside the exact report branch and shift business-date window');
+assert.match(edge, /checklistSummary,\s*\n\s*waste,/, 'the saved report checklist summary must reach the PDF builder');
 assert.ok((edge.match(/fetchAllPages\(/g) || []).length >= 4, 'every report-child table must be paginated');
 assert.ok((edge.match(/\.range\(from, to\)/g) || []).length >= 4, 'each report-child page must use an explicit range');
 assert.equal((edge.match(/admin\.from\('daily_reports'\)/g) || []).length, 1,
@@ -74,10 +80,12 @@ assert.match(edge, /email_sent: true/);
 assert.match(edge, /email_sent: false/);
 assert.match(pdf, /doc\.addFileToVFS\(FONT_FILE, fontBase64\)/);
 assert.match(pdf, /doc\.addFont\(FONT_FILE, FONT_NAME, 'normal'\)/);
-assert.match(pdf, /function measure\(logicalText, size\)[\s\S]*?return doc\.getTextWidth\(logicalText\)/, 'measure with the same logical text sent to jsPDF');
-assert.match(pdf, /doc\.text\(logicalText, PAGE_WIDTH - MARGIN, y, \{ align: 'right' \}\)/);
-assert.match(pdf, /addSection\('المشاكل التقنية'\)[\s\S]*?for \(const row of linkedTechnicalIssues\)/,
-  'the PDF must render the report-linked technical issue section');
+assert.match(pdf, /function measure\(text, size\)[\s\S]*?return doc\.getTextWidth\(text\)/, 'measure with the same logical text sent to jsPDF');
+assert.match(pdf, /doc\.text\(String\(text\), x, baseline, \{ align \}\)/);
+assert.match(pdf, /function drawTechnicalIssues\(\)[\s\S]*?for \(const row of linkedTechnicalIssues\)/,
+  'the PDF must render only report-linked technical issue rows');
+assert.match(pdf, /addSection\('المشاكل التقنية'\)[\s\S]*?drawTechnicalIssues\(\);/,
+  'the report-linked technical issue renderer must be wired into its section');
 assert.match(provider, /if \(!response\.ok\)[\s\S]*?response\.status === 409 \|\| response\.status >= 500 \? 'unknown' : 'rejected'[\s\S]*?EmailProviderError\('provider_rejected', response\.status, outcome\)/,
   'provider 409/5xx responses must be treated as uncertain, not as a safe new-send opportunity');
 assert.match(provider, /provider_receipt_missing/);

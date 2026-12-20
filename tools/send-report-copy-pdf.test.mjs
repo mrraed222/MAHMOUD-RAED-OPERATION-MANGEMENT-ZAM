@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { buildDailyReportPdf } from '../supabase/functions/send-report-copy/report-pdf.mjs';
+import { buildReportEmailPayload } from '../supabase/functions/send-report-copy/report-email-payload.mjs';
+import { buildChecklistSummary, buildShiftWindow } from '../supabase/functions/send-report-copy/checklist-summary.mjs';
 
 const drawn = [];
 const pages = [];
+const boxes = [];
 const embeddedFiles = [];
 const registeredFonts = [];
 const measured = [];
@@ -26,6 +30,9 @@ class FakeJsPdf {
   setTextColor() {}
   setFillColor() {}
   rect() {}
+  roundedRect(x, y, width, height, rx, ry, style) {
+    boxes.push({ x, y, width, height, rx, ry, style, page: this.page.number });
+  }
   addPage() { this.page = this.makePage(); pages.push(this.page); }
   getTextWidth(text) { measured.push(String(text)); return [...String(text)].length * fontState.size * 0.52; }
   text(text, x, y, options) { drawn.push({ text, x, y, options, page: this.page.number }); }
@@ -44,6 +51,7 @@ const longReview = `${'x'.repeat(1000)}MARKER_AFTER_900 ${'y'.repeat(12000)}MARK
 const pdfBytes = await buildDailyReportPdf({
   jsPDF: FakeJsPdf,
   fontBase64,
+  logoDataUri: null,
   report: {
     id: '30000000-0000-4000-8000-000000000001',
     created_at: '2026-11-22T20:30:00.000Z',
@@ -58,9 +66,19 @@ const pdfBytes = await buildDailyReportPdf({
     custom_fields: { 'ملاحظة إضافية': 'متابعة الطلبات عبر App A' },
   },
   branchName: 'زام الرئيسي',
+  checklistSummary: {
+    nonHourly: { scheduled: 36, completed: 30, incomplete: 6 },
+    hourly: { completed: 12, notPerformed: 2 },
+  },
   waste: [{ item_name: 'قهوة', quantity: 0.5, unit: 'كجم', reason: 'تالف' }],
-  issues: [{ description: longIssue, priority: 'عالية', action_taken: 'تم فتح بلاغ' }],
-  reviews: [{ review_type: 'negative', comment_text: `${longReview} شكوى العميل المعلقة` }],
+  issues: [
+    { issue_type: 'متابعة', description: longIssue, priority: 'عالية', action_taken: 'تم فتح بلاغ' },
+    { issue_type: 'إجراء غير مكتمل', description: 'لم يسجل حل لهذه المشكلة', priority: 'منخفضة', action_taken: null },
+  ],
+  reviews: [
+    { review_type: 'negative', comment_text: longReview, status: 'معلقة', action_taken: 'تم التواصل مع العميل' },
+    { review_type: 'positive', comment_text: 'تعليق Google Maps إيجابي ضمن التقرير', status: 'مغلقة', action_taken: null },
+  ],
   technicalIssues: [
     { id: 'issue-1', report_id: '30000000-0000-4000-8000-000000000001', title: 'عطل الشاشة', description: 'تحتاج إلى صيانة', source: 'manual', priority: 'high', status: 'open', created_at: 'وقت البلاغ', resolved_at: null, internal_comment: 'INTERNAL_COMMENT_SECRET_MARKER' },
     { id: 'issue-historical', report_id: null, title: 'بلاغ تاريخي يجب استبعاده', description: 'غير مرتبط' },
@@ -75,15 +93,86 @@ assert.equal(pdfMetadata.fileId, '30000000000040008000000000000001', 'PDF ID sho
 assert.deepEqual(embeddedFiles, [{ filename: 'ZamArabicSans-Regular.ttf', base64: fontBase64 }], 'the unified Arabic/Latin TTF should be embedded once');
 assert.deepEqual(registeredFonts, [{ filename: 'ZamArabicSans-Regular.ttf', fontName: 'ZamArabicSans', style: 'normal' }]);
 assert.ok(measured.length > 5, 'text width should be measured for line wrapping');
-assert.ok(measured.includes('المشرف: محمود شريف'), 'the logical Arabic line should be measured without a different shaped string');
-assert.ok(drawn.some(item => item.text === 'المشرف: محمود شريف'), 'the same logical Arabic line should be passed to jsPDF for drawing');
-assert.ok(drawn.length > 10 && drawn.every(item => item.options.align === 'right'), 'all report text should be right-aligned');
+assert.ok(measured.some(text => text.includes('محمود شريف')), 'supervisor should be measured as the original logical Arabic text');
+assert.ok(drawn.some(item => item.text === 'المشرف: محمود شريف' && item.y < 96), 'supervisor name should appear in the report header');
+assert.ok(!drawn.some(item => ['الفرع', 'الوردية', 'التاريخ'].includes(item.text)), 'crossed metadata cards should be removed');
+assert.ok(drawn.some(item => item.text.includes('زام الرئيسي') && item.y < 96), 'branch context in the header should remain');
+assert.ok(drawn.some(item => item.text.includes('2026-11-22') && item.y < 96), 'date context in the header should remain');
+assert.ok(drawn.length > 10 && drawn.every(item => ['right', 'center'].includes(item.options.align)), 'report text should use the right-aligned layout, with centered waste quantities');
+const contentWidth = 595.28 - 42 * 2;
+assert.ok(boxes.filter(box => Math.abs(box.width - contentWidth) < 0.01).length >= 5,
+  'shift issues, technical issues, and Google comments should use organized full-width cards');
 const outputText = drawn.map(item => item.text).join(' ');
-for (const expected of ['تقرير الوردية اليومية', 'محمود شريف', 'زام الرئيسي', 'إجمالي المبيعات', 'قهوة', 'تأخر صيانة الثلاجة', 'MARKER_AFTER_900', 'MARKER_AFTER_12000', 'App A', 'المشاكل التقنية', 'عطل الشاشة', 'تقييمات العملاء والشكاوى', 'شكوى العميل المعلقة']) {
+for (const expected of ['تقرير مشرف الوردية', 'محمود شريف', 'زام الرئيسي', 'إجمالي المبيعات', 'عدد الفواتير / الطلبات', '15', 'قهوة', 'تأخر صيانة الثلاجة', 'الحل / الإجراء المتخذ: تم فتح بلاغ', 'الحل / الإجراء المتخذ: —', 'الحل / إجراء المعالجة: تم التواصل مع العميل', 'MARKER_AFTER_900', 'MARKER_AFTER_12000', 'App A', 'مشاكل الوردية', 'المشاكل التقنية', 'الشكاوى وتعليقات خرائط Google', 'تعليق خرائط Google', 'تعليق Google Maps إيجابي ضمن التقرير', 'عطل الشاشة']) {
   assert.ok(outputText.includes(expected), `PDF should include ${expected}`);
 }
-assert.ok(outputText.indexOf('المشاكل التقنية') < outputText.indexOf('تقييمات العملاء والشكاوى'), 'technical issues and customer complaints must remain in separate PDF sections');
 assert.ok(!outputText.includes('INTERNAL_COMMENT_SECRET_MARKER'), 'PDF must never expose a technical-issue internal comment');
 assert.ok(!outputText.includes('بلاغ تاريخي يجب استبعاده'), 'the PDF must exclude unlinked historical technical issues');
 assert.ok(!outputText.includes('بلاغ تقرير آخر يجب استبعاده'), 'the PDF must exclude issues linked to another report');
+const payload = buildReportEmailPayload({
+  from: 'ZAM Reports <reports@example.test>',
+  report: { report_date: '2026-11-22', shift_type: 'Evening' },
+  branchName: 'زام الرئيسي',
+  recipients: ['manager@example.test', 'supervisor@example.test', 'operations@zam.sa', 'manager@example.test'],
+  html: '<p>Local test only</p>',
+  pdfFilename: 'zam-shift-report-test.pdf',
+  pdfBytes,
+});
+assert.equal(payload.to, 'operations@zam.sa', 'the shared To field must not disclose individual recipients');
+assert.deepEqual(payload.bcc, ['manager@example.test', 'supervisor@example.test'], 'authorized recipients should receive unique private copies');
+assert.ok(!payload.bcc.includes('operations@zam.sa'), 'the operations mailbox must not be duplicated in BCC');
+assert.deepEqual(Buffer.from(payload.attachments[0].content, 'base64'), Buffer.from(pdfBytes), 'the email attachment must contain the exact bytes returned by the PDF builder');
+assert.throws(() => buildReportEmailPayload({
+  from: 'Operations <onboarding@resend.dev>',
+  report: { report_date: '2026-11-22' },
+  branchName: 'زام الرئيسي',
+  recipients: ['manager@example.test'],
+  pdfFilename: 'invalid.pdf',
+  pdfBytes,
+}), /report_sender_not_configured/);
+
+const reportDate = '2026-11-25';
+const weekday = new Date(`${reportDate}T00:00:00.000Z`).getUTCDay();
+const branchId = 'branch-a';
+const branchHours = { opening_time: '05:30', closing_time: '02:30' };
+const eveningWindow = buildShiftWindow(reportDate, 'Evening', branchHours);
+assert.equal(eveningWindow.startAt.toISOString(), '2026-11-25T12:30:00.000Z', 'evening starts at 15:30 Riyadh time');
+assert.equal(eveningWindow.endAt.toISOString(), '2026-11-25T23:30:00.000Z', 'evening closes at 02:30 Riyadh time the next day');
+const checklistSummary = buildChecklistSummary({
+  branchId,
+  branchName: 'زام الرئيسي',
+  reportDate,
+  shiftType: 'Evening',
+  branchHours,
+  templates: [
+    { id: 'daily', branch_id: branchId, shift_type: 'Evening', frequency: 'daily', task_type: 'standard', is_active: true },
+    { id: 'weekly-due', branch_id: branchId, shift_type: 'Evening', frequency: 'weekly', days_of_week: [weekday], task_type: 'standard', is_active: true },
+    { id: 'weekly-not-due', branch_id: branchId, shift_type: 'Evening', frequency: 'weekly', days_of_week: [(weekday + 1) % 7], task_type: 'standard', is_active: true },
+    { id: 'hourly', branch_id: branchId, shift_type: 'Evening', frequency: 'hourly', task_type: 'restroom_check', is_active: true },
+    { id: 'inventory', branch_id: branchId, shift_type: 'Evening', frequency: 'daily', task_type: 'inventory_count', is_active: true },
+    { id: 'linked-global', branch_id: null, checklist_template_branches: [{ branch_id: branchId }], shift_type: 'Both', frequency: 'daily', task_type: 'standard', is_active: true },
+    { id: 'unlinked-global', branch_id: null, shift_type: 'Both', frequency: 'daily', task_type: 'standard', is_active: true },
+  ],
+  logs: [
+    { template_id: 'daily', branch_id: branchId, status: 'Completed', execution_date: reportDate, shift_type: 'Evening', created_at: '2026-11-25T13:00:00.000Z' },
+    { template_id: 'linked-global', branch_id: branchId, status: 'done', execution_date: reportDate, shift_type: 'Evening', created_at: '2026-11-25T14:00:00.000Z' },
+    { template_id: 'daily', branch_id: 'branch-b', status: 'Completed', execution_date: reportDate, shift_type: 'Evening', created_at: '2026-11-25T15:00:00.000Z' },
+    { template_id: 'unlinked-global', branch_id: branchId, status: 'Completed', execution_date: reportDate, shift_type: null, created_at: '2026-11-25T16:00:00.000Z' },
+  ],
+  hourlyLogs: [
+    { template_id: 'hourly', branch_id: branchId, status: 'Completed', execution_date: reportDate, shift_type: 'Evening', created_at: '2026-11-25T22:00:00.000Z' },
+    { template_id: 'hourly', branch_id: branchId, status: 'NotPerformed', execution_date: '2026-11-26', shift_type: 'Evening', created_at: '2026-11-26T00:29:59.000Z' },
+    { template_id: 'hourly', branch_id: branchId, status: 'Completed', execution_date: '2026-11-26', shift_type: 'Evening', created_at: '2026-11-26T00:30:00.000Z' },
+    { template_id: 'hourly', branch_id: 'branch-b', status: 'Completed', execution_date: reportDate, shift_type: 'Evening', created_at: '2026-11-25T22:00:00.000Z' },
+  ],
+});
+assert.deepEqual(checklistSummary, {
+  nonHourly: { scheduled: 4, completed: 2, incomplete: 2 },
+  hourly: { completed: 1, notPerformed: 1 },
+}, 'checklist counts must respect recurrence, branch, shift, and the one-hour reporting grace');
+
+const pdfSource = readFileSync(new URL('../supabase/functions/send-report-copy/report-pdf.mjs', import.meta.url), 'utf8');
+assert.match(pdfSource, /const lineHeight = size \* 1\.7;/, 'PDF paragraph lines must have readable vertical spacing');
+assert.match(pdfSource, /function addSection\(title\) \{\s*ensureSpace\(72\);\s*y \+= 32;/,
+  'section headings must retain the adjusted spacing');
 console.log('send-report-copy PDF builder tests: passed (jsPDF mocks; no email sent)');

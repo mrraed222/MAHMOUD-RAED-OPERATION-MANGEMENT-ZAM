@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { sendEmailWithResend } from '../supabase/functions/send-report-copy/email-provider.mjs';
 import { sendReportEmailOnce } from '../supabase/functions/send-report-copy/email-send-once.mjs';
+import { buildReportEmailPayload } from '../supabase/functions/send-report-copy/report-email-payload.mjs';
 
 const edgePath = new URL('../supabase/functions/send-report-copy/index.ts', import.meta.url);
 const fontPath = new URL('../supabase/functions/send-report-copy/assets/ZamArabicSans-Regular.ttf', import.meta.url);
@@ -211,9 +212,13 @@ async function invoke({ actor, report = reportB, configuredRecipients, visible =
     },
   });
   const buildDailyReportPdf = async () => pdfBytes;
+  const buildShiftWindow = () => null;
+  const buildChecklistSummary = () => null;
   new Function(
-    'createClient', 'jsPDF', 'buildDailyReportPdf', 'sendEmailWithResend', 'sendReportEmailOnce', 'Deno', 'fetch', handlerSource,
-  )(createClient, function MockJsPdf() {}, buildDailyReportPdf, sendEmail, sendReportEmailOnce, Deno, fontFetch || fetchFont);
+    'createClient', 'jsPDF', 'buildDailyReportPdf', 'sendEmailWithResend', 'sendReportEmailOnce',
+    'buildReportEmailPayload', 'buildShiftWindow', 'buildChecklistSummary', 'Deno', 'fetch', handlerSource,
+  )(createClient, function MockJsPdf() {}, buildDailyReportPdf, sendEmail, sendReportEmailOnce,
+    buildReportEmailPayload, buildShiftWindow, buildChecklistSummary, Deno, fontFetch || fetchFont);
 
   const response = await handler(new Request('https://edge.mock.invalid/send-report-copy', {
     method: 'POST',
