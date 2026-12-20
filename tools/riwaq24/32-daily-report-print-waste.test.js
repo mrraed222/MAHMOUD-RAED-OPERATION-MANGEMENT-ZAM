@@ -37,6 +37,11 @@ test('saved shift print keeps technical issues, shift issues, and customer compl
     'the technical section must be inserted independently from customer reviews and complaints');
 });
 
+test('saved shift print gives headings and explanatory notes enough vertical space', () => {
+  assert.match(page, /h2 \{[^}]*margin-bottom: 13px;/);
+  assert.match(page, /\.note, \.empty \{ display: block; font-size: 11\.5px; line-height: 1\.8 !important; margin-block: 10px 16px !important; \}/);
+});
+
 test('saved shift print includes a permission-scoped checklist summary for the exact branch/date/shift', () => {
   assert.match(checklistFn, /scope\?\.can_view_checklist_logs/);
   assert.match(checklistFn, /scope\?\.scope_mode === 'selected'[\s\S]*branchId/);
