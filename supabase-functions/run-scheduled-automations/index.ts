@@ -1,10 +1,11 @@
 // كل الاستعلامات عبر REST مباشرة بمفتاح service_role.
 // @ts-ignore ملف المساعد محلي ويُضمّن مع دالة Supabase عند النشر.
-import { authorizeAutomationRequest, buildBranchPerformanceKpis, buildChecklistShiftSummary, buildPendingBranchShiftTasks, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, profileMatchesReminderShift, riyadhClockDate, scheduledDateForTime, scheduledReminderShift, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
+import { authorizeAutomationRequest, buildBranchPerformanceKpis, buildChecklistShiftSummary, buildPendingBranchShiftTasks, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, isScheduledTimeDue, missedReportIdempotencyKey, profileMatchesReminderShift, riyadhClockDate, SCHEDULED_AUTOMATION_GRACE_MINUTES, scheduledDateForTime, scheduledReminderShift, shouldRunMissedReportSchedule, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
 
 // ============ وصول قاعدة البيانات عبر REST ============
 const SB_URL = Deno.env.get('SUPABASE_URL') || ''
 const SR_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
+const NO_EARLY_SCHEDULE_TYPES = new Set(['missed_report_alert', 'supervisor_task_reminder'])
 
 function sbHeaders(prefer?: string): Record<string, string> {
   const h: Record<string, string> = {
@@ -205,14 +206,19 @@ function branchPerformanceCard(branch: any, stats: any, wasteCount: number, issu
 }
 
 // الإرسال عبر Resend من دومين زام + تسجيل كل محاولة في email_logs
-async function sendEmail(resendKey: string, to: string[], subject: string, html: string) {
+async function sendEmail(resendKey: string, to: string[], subject: string, html: string, idempotencyKey?: string) {
   if (!to.length) return false
   const from = Deno.env.get('RESEND_FROM') || 'ZAM Operations <operations@zam.sa>'
   const recipients = to.join(',')
   try {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${resendKey}`,
+      'Content-Type': 'application/json',
+    }
+    if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ from, to, subject, html }),
     })
     const ok = res.ok
@@ -320,7 +326,11 @@ Deno.serve(async (req: Request) => {
       return isScheduledChecklistTask(t, new Date(`${date}T12:00:00.000Z`))
     }
 
-    const needsPreviousDateData = schedules.some((schedule: any) => isPostMidnightTimeMatch(schedule.send_time, now))
+    const needsPreviousDateData = schedules.some((schedule: any) => isPostMidnightTimeMatch(
+      schedule.send_time,
+      now,
+      NO_EARLY_SCHEDULE_TYPES.has(schedule.report_type) ? SCHEDULED_AUTOMATION_GRACE_MINUTES : 7,
+    ))
       || allTemplates.some((template: any) => template.target_time && isPostMidnightTimeMatch(template.target_time, now))
     const occurrenceDateFilter = needsPreviousDateData ? `in.(${yesterday},${today})` : `eq.${today}`
     const logsForScheduledWork = await sbGetFiltered('checklist_logs', `execution_date=${occurrenceDateFilter}`, 'template_id,branch_id,execution_date,status,shift_type,executed_by')
@@ -365,9 +375,13 @@ Deno.serve(async (req: Request) => {
 
     for (const sch of schedules) {
       if (sch.branch_id && !isBranchActive(sch.branch_id)) continue
-      if (!timeMatches(sch.send_time, now)) continue
-      const scheduleDate = scheduledDateForTime(sch.send_time, now, today)
+      const noEarlySend = NO_EARLY_SCHEDULE_TYPES.has(sch.report_type)
+      if (noEarlySend ? !isScheduledTimeDue(sch.send_time, now) : !timeMatches(sch.send_time, now)) continue
+      const scheduleDate = scheduledDateForTime(
+        sch.send_time, now, today, noEarlySend ? SCHEDULED_AUTOMATION_GRACE_MINUTES : 7,
+      )
       if (sch.last_run_date === scheduleDate) continue
+      if (sch.report_type === 'missed_report_alert' && !shouldRunMissedReportSchedule(schedules, sch, now, today, scheduleDate)) continue
       const reportsOnScheduleDate = reportsForScheduledWork.filter((report: any) => report.report_date === scheduleDate)
       let scheduleOk = true
 
@@ -461,7 +475,7 @@ Deno.serve(async (req: Request) => {
         if (missing.length) {
           const body = alertBanner('تقارير لم تصل بعد', `${missing.length} من الفروع النشطة لم تسلّم تقريرها بتاريخ ${scheduleDate}.`) +
             missing.map((branch: any) => alertTaskCard(branch.name, 'بانتظار التقرير اليومي', 'لم يُستلم تقرير لهذا الفرع حتى وقت إرسال التنبيه.')).join('')
-          scheduleOk = await sendEmail(resendKey, await resolveRecipients(sch), `⚠️ فروع لم ترسل تقريرها - ${scheduleDate}`, emailShell('تنبيه تأخر التقارير', body, '#ba1a1a'))
+          scheduleOk = await sendEmail(resendKey, await resolveRecipients(sch), `⚠️ فروع لم ترسل تقريرها - ${scheduleDate}`, emailShell('تنبيه تأخر التقارير', body, '#ba1a1a'), missedReportIdempotencyKey(sch, scheduleDate) || undefined)
         }
       }
 

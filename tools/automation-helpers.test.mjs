@@ -10,12 +10,16 @@ import {
   escapeHtml,
   isChecklistComplete,
   isBranchOperational,
+  isScheduledTimeDue,
   isScheduledChecklistTask,
+  missedReportIdempotencyKey,
   operationalShiftAtRiyadhTime,
   profileMatchesReminderShift,
   riyadhClockDate,
+  SCHEDULED_AUTOMATION_GRACE_MINUTES,
   scheduledDateForTime,
   scheduledReminderShift,
+  shouldRunMissedReportSchedule,
   templateAppliesToBranch,
   timeMatches,
 } from '../supabase-functions/run-scheduled-automations/automation-helpers.mjs';
@@ -109,6 +113,55 @@ test('blank reminder schedules use the current operational Riyadh shift and hono
   assert.equal(profileMatchesReminderShift('Both', null, 'Evening'), true);
   assert.equal(profileMatchesReminderShift(null, null, 'Evening'), true, 'legacy unassigned profiles follow the active shift');
   assert.equal(profileMatchesReminderShift(null, 'Evening', 'Evening'), false, 'explicit schedules preserve assigned-shift filtering');
+});
+
+test('report alerts and supervisor reminders wait until due and use the Riyadh clock', () => {
+  const at = iso => riyadhClockDate(new Date(iso));
+  const at1710 = at('2026-12-20T14:10:00.000Z');
+  const at1720 = at('2026-12-20T14:20:00.000Z');
+  const at1724 = at('2026-12-20T14:24:00.000Z');
+  const at1730 = at('2026-12-20T14:30:00.000Z');
+  const at1735 = at('2026-12-20T14:35:00.000Z');
+
+  assert.equal(SCHEDULED_AUTOMATION_GRACE_MINUTES, 10);
+  assert.equal(at1710.toISOString(), '2026-12-20T17:10:00.000Z');
+  assert.equal(isScheduledTimeDue('17:15', at1710), false);
+  assert.equal(isScheduledTimeDue('17:15', at1720), true);
+  assert.equal(isScheduledTimeDue('17:18', at1720), true);
+  assert.equal(isScheduledTimeDue('17:24', at1720), false);
+  assert.equal(isScheduledTimeDue('17:24', at1724), true);
+  assert.equal(isScheduledTimeDue('17:24', at1730), true);
+  assert.equal(isScheduledTimeDue('17:24', at1735), false);
+  assert.equal(isScheduledTimeDue('23:52', at('2026-12-20T21:02:00.000Z')), true);
+  assert.equal(scheduledDateForTime('23:52', at('2026-12-20T21:02:00.000Z'), '2026-12-21', 10), '2026-12-20');
+});
+
+test('duplicate missed-report rows send once per matching scope and share a provider idempotency key', () => {
+  const schedules = [
+    { id: 'early', report_type: 'missed_report_alert', branch_id: null, shift_type: null, send_time: '17:15:00', is_active: true, last_run_date: '2026-12-19' },
+    { id: 'later', report_type: 'missed_report_alert', branch_id: null, shift_type: null, send_time: '17:18:00', is_active: true, last_run_date: '2026-12-19' },
+  ];
+  const at = iso => riyadhClockDate(new Date(iso));
+  const at1710 = at('2026-12-20T14:10:00.000Z');
+  const at1715 = at('2026-12-20T14:15:00.000Z');
+  const at1718 = at('2026-12-20T14:18:00.000Z');
+  const at1720 = at('2026-12-20T14:20:00.000Z');
+  const at1724 = at('2026-12-20T14:24:00.000Z');
+
+  assert.equal(shouldRunMissedReportSchedule(schedules, schedules[0], at1710, '2026-12-20', '2026-12-20'), false);
+  assert.equal(shouldRunMissedReportSchedule(schedules, schedules[1], at1710, '2026-12-20', '2026-12-20'), false);
+  assert.equal(shouldRunMissedReportSchedule(schedules, schedules[0], at1715, '2026-12-20', '2026-12-20'), true);
+  assert.equal(shouldRunMissedReportSchedule(schedules, schedules[1], at1715, '2026-12-20', '2026-12-20'), false);
+  assert.equal(shouldRunMissedReportSchedule(schedules, schedules[0], at1718, '2026-12-20', '2026-12-20'), false);
+  assert.equal(shouldRunMissedReportSchedule(schedules, schedules[1], at1718, '2026-12-20', '2026-12-20'), true);
+  assert.equal(shouldRunMissedReportSchedule(schedules, schedules[0], at1720, '2026-12-20', '2026-12-20'), false);
+  assert.equal(shouldRunMissedReportSchedule(schedules, schedules[1], at1720, '2026-12-20', '2026-12-20'), true);
+  assert.equal(shouldRunMissedReportSchedule(schedules, schedules[1], at1724, '2026-12-20', '2026-12-20'), true);
+
+  const afterSuccess = [{ ...schedules[0], last_run_date: '2026-12-20' }, schedules[1]];
+  assert.equal(shouldRunMissedReportSchedule(afterSuccess, afterSuccess[1], at1720, '2026-12-20', '2026-12-20'), false);
+  assert.equal(missedReportIdempotencyKey(schedules[0], '2026-12-20'), 'missed-report-alert/2026-12-20/all/all');
+  assert.equal(missedReportIdempotencyKey(schedules[0], '2026-12-20'), missedReportIdempotencyKey(schedules[1], '2026-12-20'));
 });
 
 test('summary splits Both tasks by shift and counts only matching completed logs', () => {

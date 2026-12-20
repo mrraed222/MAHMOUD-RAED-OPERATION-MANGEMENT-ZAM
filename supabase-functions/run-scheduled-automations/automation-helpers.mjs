@@ -25,7 +25,9 @@ export function riyadhClockDate(value = new Date()) {
   ));
 }
 
-export function isPostMidnightTimeMatch(sendTime, current) {
+export const SCHEDULED_AUTOMATION_GRACE_MINUTES = 10;
+
+export function isPostMidnightTimeMatch(sendTime, current, graceMinutes = 7) {
   const [hour, minute] = String(sendTime ?? '').split(':').slice(0, 2).map(Number);
   if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute > 59) return false;
 
@@ -33,8 +35,9 @@ export function isPostMidnightTimeMatch(sendTime, current) {
   const currentMinutes = current.getUTCHours() * 60 + current.getUTCMinutes();
   const difference = currentMinutes - targetMinutes;
   const elapsedAfterMidnight = difference + 1440;
-  return difference < 0 && targetMinutes >= 1433 && currentMinutes <= 7
-    && elapsedAfterMidnight >= 0 && elapsedAfterMidnight <= 7;
+  const allowedGrace = Number.isInteger(graceMinutes) && graceMinutes >= 0 ? graceMinutes : 7;
+  return difference < 0 && targetMinutes >= 1440 - allowedGrace && currentMinutes <= allowedGrace
+    && elapsedAfterMidnight >= 0 && elapsedAfterMidnight <= allowedGrace;
 }
 
 export function timeMatches(sendTime, current) {
@@ -46,11 +49,52 @@ export function timeMatches(sendTime, current) {
   return Math.abs(difference) <= 7 || isPostMidnightTimeMatch(sendTime, current);
 }
 
-export function scheduledDateForTime(sendTime, current, currentDate) {
-  if (!isPostMidnightTimeMatch(sendTime, current)) return currentDate;
+export function isScheduledTimeDue(sendTime, current, lateGraceMinutes = SCHEDULED_AUTOMATION_GRACE_MINUTES) {
+  const [hour, minute] = String(sendTime ?? '').split(':').slice(0, 2).map(Number);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute > 59) return false;
+  const allowedGrace = Number.isInteger(lateGraceMinutes) && lateGraceMinutes >= 0 ? lateGraceMinutes : 0;
+  const targetMinutes = hour * 60 + minute;
+  const currentMinutes = current.getUTCHours() * 60 + current.getUTCMinutes();
+  const difference = currentMinutes - targetMinutes;
+  return (difference >= 0 && difference <= allowedGrace)
+    || isPostMidnightTimeMatch(sendTime, current, allowedGrace);
+}
+
+export function scheduledDateForTime(sendTime, current, currentDate, postMidnightGraceMinutes = 7) {
+  if (!isPostMidnightTimeMatch(sendTime, current, postMidnightGraceMinutes)) return currentDate;
   const date = new Date(`${currentDate}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() - 1);
   return date.toISOString().slice(0, 10);
+}
+
+export function missedReportIdempotencyKey(schedule, occurrenceDate) {
+  if (schedule?.report_type !== 'missed_report_alert') return null;
+  const branchScope = schedule.branch_id == null ? 'all' : String(schedule.branch_id);
+  const shiftScope = schedule.shift_type === 'Morning' || schedule.shift_type === 'Evening'
+    ? schedule.shift_type
+    : 'all';
+  return `missed-report-alert/${String(occurrenceDate || '').slice(0, 10)}/${branchScope}/${shiftScope}`;
+}
+
+export function shouldRunMissedReportSchedule(schedules, currentSchedule, current, currentDate, occurrenceDate) {
+  if (currentSchedule?.report_type !== 'missed_report_alert') return true;
+  const sameScope = (schedules || []).filter(schedule =>
+    schedule?.is_active !== false &&
+    schedule?.report_type === 'missed_report_alert' &&
+    String(schedule?.branch_id ?? '') === String(currentSchedule?.branch_id ?? '') &&
+    String(schedule?.shift_type ?? '') === String(currentSchedule?.shift_type ?? '')
+  );
+  const occurrence = String(occurrenceDate || '').slice(0, 10);
+  if (sameScope.some(schedule => String(schedule?.last_run_date || '').slice(0, 10) === occurrence)) return false;
+
+  const dueSchedules = sameScope.filter(schedule =>
+    isScheduledTimeDue(schedule?.send_time, current) &&
+    scheduledDateForTime(schedule.send_time, current, currentDate, SCHEDULED_AUTOMATION_GRACE_MINUTES) === occurrence
+  ).sort((left, right) =>
+    String(right?.send_time || '').localeCompare(String(left?.send_time || '')) ||
+    String(left?.id || '').localeCompare(String(right?.id || ''))
+  );
+  return dueSchedules.length > 0 && String(dueSchedules[0]?.id ?? '') === String(currentSchedule?.id ?? '');
 }
 
 export function operationalShiftAtRiyadhTime(current) {
@@ -289,6 +333,11 @@ export function buildPendingEmployeeTasks(templates, logs, employee, {
   return pending;
 }
 
+/**
+ * @param {Array<any>} templates
+ * @param {Array<any>} logs
+ * @param {{branchId?: string|null, shiftType?: string|null, date?: Date|string|number, categories?: string[]|null}} [options]
+ */
 export function buildPendingBranchShiftTasks(templates, logs, {
   branchId, shiftType, date, categories = null
 } = {}) {

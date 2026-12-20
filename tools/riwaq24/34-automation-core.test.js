@@ -68,7 +68,7 @@ test('midnight grace uses the original occurrence date for reads and deduplicati
   assert.match(worker, /const reminderDate = scheduledDateForTime\(t\.target_time, now, today\)/);
   assert.match(worker, /log_date=\$\{reminderDateFilter\}/);
   assert.match(worker, /task_reminder_logs', \{ template_id: t\.id, log_date: reminderDate \}/);
-  assert.match(worker, /const scheduleDate = scheduledDateForTime\(sch\.send_time, now, today\)/);
+  assert.match(worker, /const scheduleDate = scheduledDateForTime\(\s*sch\.send_time, now, today, noEarlySend \? SCHEDULED_AUTOMATION_GRACE_MINUTES : 7,\s*\)/);
   assert.match(worker, /sch\.last_run_date === scheduleDate/);
   assert.match(worker, /\{ last_run_date: scheduleDate \}/);
   assert.doesNotMatch(worker, /if \(!schedules\.length\)\s*\{\s*return/,
@@ -93,6 +93,25 @@ test('supervisor reminders use the configured shift or the active Riyadh shift a
   assert.match(supervisorBlock, /branchId: sup\.branch_id, shiftType: reminderShift, date: scheduleDate/);
   assert.doesNotMatch(supervisorBlock, /buildPendingEmployeeTasks/,
     'a supervisor reminder should recognize matching completed work by any teammate');
+});
+
+test('scheduled report and supervisor sends wait until due while other automation keeps its existing matcher', async () => {
+  const { isScheduledTimeDue, riyadhClockDate, timeMatches } = await helpers();
+  const at1710 = riyadhClockDate(new Date('2026-12-20T14:10:00.000Z'));
+  const at1720 = riyadhClockDate(new Date('2026-12-20T14:20:00.000Z'));
+  const at1724 = riyadhClockDate(new Date('2026-12-20T14:24:00.000Z'));
+
+  assert.equal(isScheduledTimeDue('17:15', at1710), false);
+  assert.equal(isScheduledTimeDue('17:15', at1720), true);
+  assert.equal(isScheduledTimeDue('17:18', at1720), true);
+  assert.equal(isScheduledTimeDue('17:24', at1720), false);
+  assert.equal(isScheduledTimeDue('17:24', at1724), true);
+  assert.equal(timeMatches('17:15', at1710), true, 'other automation types retain their legacy matcher');
+  assert.match(worker, /const NO_EARLY_SCHEDULE_TYPES = new Set\(\['missed_report_alert', 'supervisor_task_reminder'\]\)/);
+  assert.match(worker, /noEarlySend \? !isScheduledTimeDue\(sch\.send_time, now\) : !timeMatches\(sch\.send_time, now\)/);
+  assert.match(worker, /shouldRunMissedReportSchedule\(schedules, sch, now, today, scheduleDate\)/);
+  assert.match(worker, /missedReportIdempotencyKey\(sch, scheduleDate\)/);
+  assert.match(worker, /headers\['Idempotency-Key'\]\s*=\s*idempotencyKey/);
 });
 
 test('recipient-RPC cache refresh migration only notifies PostgREST to reload its schema', () => {
