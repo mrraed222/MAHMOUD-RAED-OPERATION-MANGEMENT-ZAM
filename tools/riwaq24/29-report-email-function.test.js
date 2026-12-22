@@ -63,9 +63,9 @@ assert.ok((edge.match(/\.range\(from, to\)/g) || []).length >= 4, 'each report-c
 assert.equal((edge.match(/admin\.from\('daily_reports'\)/g) || []).length, 1,
   'the report detail row must be read once with the service client after authenticated visibility succeeds');
 assert.match(edge, /DETAIL_PAGE_SIZE = 1000/, 'detail pagination must cover the full Supabase page size');
-assert.match(edge, /admin\.from\('technical_issues'\)[\s\S]*?\.eq\('report_id',\s*reportId\)/,
-  'dedicated technical issues must be fetched only by the exact saved report ID');
-assert.match(edge, /technicalIssues,\s*\n\s*\}\)/, 'the exact-linked technical issues must reach the PDF builder');
+assert.match(edge, /admin\.from\('technical_issues'\)[\s\S]*?report_id\.eq\.\$\{reportId\},and\(branch_id\.eq\.\$\{branchId\},status\.eq\.open\)/,
+  'technical issues must be scoped to the exact report plus open issues in its branch');
+assert.match(edge, /technicalIssues,\s*\n\s*complaintFollowUps,/, 'technical issues and complaint follow-ups must reach the PDF builder');
 assert.match(edge, /claim_daily_report_email_send/);
 assert.match(edge, /finish_daily_report_email_send/);
 assert.match(edge, /sendEmail: \(\{ payload: outgoingPayload, idempotencyKey \}: \{[\s\S]*?sendEmailWithResend\([\s\S]*?idempotencyKey,/,
@@ -82,10 +82,10 @@ assert.match(pdf, /doc\.addFileToVFS\(FONT_FILE, fontBase64\)/);
 assert.match(pdf, /doc\.addFont\(FONT_FILE, FONT_NAME, 'normal'\)/);
 assert.match(pdf, /function measure\(text, size\)[\s\S]*?return doc\.getTextWidth\(text\)/, 'measure with the same logical text sent to jsPDF');
 assert.match(pdf, /doc\.text\(String\(text\), x, baseline, \{ align \}\)/);
-assert.match(pdf, /function drawTechnicalIssues\(\)[\s\S]*?for \(const row of linkedTechnicalIssues\)/,
-  'the PDF must render only report-linked technical issue rows');
+assert.match(pdf, /function drawTechnicalIssues\(\)[\s\S]*?linkedTechnicalIssues\.map/,
+  'the PDF must render the scoped technical issue rows as a table');
 assert.match(pdf, /addSection\('المشاكل التقنية'\)[\s\S]*?drawTechnicalIssues\(\);/,
-  'the report-linked technical issue renderer must be wired into its section');
+  'the technical issue table must be wired into its section');
 assert.match(provider, /if \(!response\.ok\)[\s\S]*?response\.status === 409 \|\| response\.status >= 500 \? 'unknown' : 'rejected'[\s\S]*?EmailProviderError\('provider_rejected', response\.status, outcome\)/,
   'provider 409/5xx responses must be treated as uncertain, not as a safe new-send opportunity');
 assert.match(provider, /provider_receipt_missing/);

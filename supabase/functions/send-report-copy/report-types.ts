@@ -88,6 +88,8 @@ export interface NegativeReviewRow {
 export interface TechnicalIssueRow {
   id: string;
   report_id: string | null;
+  branch_id?: string | null;
+  internal_comment?: string | null;
   title: string;
   description: string | null;
   source: string;
@@ -100,6 +102,15 @@ export interface TechnicalIssueRow {
 export interface DailyChecklistSummary {
   nonHourly: { scheduled: number; completed: number; incomplete: number };
   hourly: { completed: number; notPerformed: number };
+  totalCompleted: number;
+}
+
+export interface ComplaintFollowUpRow extends NegativeReviewRow {
+  daily_reports?: {
+    branch_id: string | null;
+    report_date: string | null;
+    shift_type: string | null;
+  } | null;
 }
 
 type Relationship = {
@@ -233,4 +244,5 @@ export interface BuildDailyReportPdfInput {
   issues?: ShiftIssueRow[];
   reviews?: NegativeReviewRow[];
   technicalIssues?: TechnicalIssueRow[];
+  complaintFollowUps?: ComplaintFollowUpRow[] | null;
 }

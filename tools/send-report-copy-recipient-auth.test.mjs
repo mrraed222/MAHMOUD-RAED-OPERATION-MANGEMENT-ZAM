@@ -179,7 +179,11 @@ async function invoke({ actor, report = reportB, configuredRecipients, visible =
       return {
         select() { return this; },
         eq() { return this; },
+        or() { return this; },
+        filter() { return this; },
+        limit() { return this; },
         order() { return this; },
+        then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
         maybeSingle: async () => table === 'profiles'
           ? { data: actor, error: null }
           : table === 'daily_reports' ? { data: report, error: null } : { data: null, error: null },

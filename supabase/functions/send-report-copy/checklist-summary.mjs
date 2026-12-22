@@ -105,13 +105,22 @@ function logMatchesShift(log, task, shiftType) {
   return task?.shift_type !== 'Both' && task?.shift_type === shiftType;
 }
 
-function logInsideWindow(log, window) {
+function logInsideWindow(log, window, { includeLateCompletions = false } = {}) {
   if (!log?.created_at) {
     const date = String(log?.execution_date || '').slice(0, 10);
     return date >= window.dateFrom && date <= window.dateTo;
   }
   const created = Date.parse(log.created_at);
-  return Number.isFinite(created) && created >= window.startAt.getTime() && created < window.graceEndAt.getTime();
+  if (!Number.isFinite(created)) return false;
+  if (created >= window.startAt.getTime() && created < window.graceEndAt.getTime()) return true;
+  // Match the branch checklist dashboard: a routine task recorded late for
+  // this business date/shift still counts as executed in that shift. Without
+  // this, a morning report sent in the evening showed 0 executed tasks even
+  // when the dashboard counted the same logs.
+  if (!includeLateCompletions || created < window.graceEndAt.getTime()) return false;
+  const executionDate = String(log.execution_date || '').slice(0, 10);
+  return executionDate === window.dateFrom
+    || (window.shiftType === 'Evening' && executionDate === window.dateTo);
 }
 
 /** @typedef {{ id: string; category?: string|null; task_type?: string|null; branch_id?: string|null; shift_type?: string|null; frequency?: string|null; days_of_week?: number[]; day_of_week?: number|null; day_of_month?: number|null; is_active?: boolean; checklist_template_branches?: Array<{ branch_id?: string|null }> }} ChecklistTemplateRow */
@@ -147,7 +156,7 @@ export function buildChecklistSummary({
       String(log?.template_id) === String(task.id)
       && String(log?.branch_id) === String(branchId)
       && logMatchesShift(log, task, shiftType)
-      && logInsideWindow(log, window)
+      && logInsideWindow(log, window, { includeLateCompletions: true })
       && isCompleted(log));
     if (completed) completedIds.add(String(task.id));
   }
@@ -168,6 +177,7 @@ export function buildChecklistSummary({
   return {
     nonHourly: { scheduled, completed, incomplete: Math.max(0, scheduled - completed) },
     hourly: { completed: hourlyCompleted, notPerformed: hourlyNotPerformed },
+    totalCompleted: completed + hourlyCompleted,
   };
 }
 

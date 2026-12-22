@@ -196,6 +196,8 @@ function emailHtml(
   issues: Array<{ description?: string | null; priority?: string | null }>,
   reviews: Array<{ comment_text?: string | null; customer_rating?: number | null }>,
   technicalIssues: Array<{ title?: string | null; status?: string | null }>,
+  checklistSummary: { nonHourly: { scheduled: number; completed: number; incomplete: number }; hourly: { completed: number; notPerformed: number }; totalCompleted?: number } | null = null,
+  complaintFollowUps: Array<unknown> | null = [],
 ) {
   const shift = report.shift_type === 'Morning' ? 'صباحية' : report.shift_type === 'Evening' ? 'مسائية' : clean(report.shift_type)
   const card = (label: string, value: unknown, tone = '#145238') => `<td style="width:25%;padding:6px;vertical-align:top"><div style="border:1px solid #dbe4dc;border-radius:12px;background:#ffffff;padding:14px 10px;text-align:center"><div style="font-size:24px;font-weight:800;color:${tone};line-height:1.2">${escapeHtml(value)}</div><div style="font-size:12px;color:#64736a;margin-top:7px">${escapeHtml(label)}</div></div></td>`
@@ -204,8 +206,15 @@ function emailHtml(
   const issueTone = issues.length ? '#a34b35' : '#145238'
   const wasteTone = waste.length ? '#9b6a1f' : '#145238'
   const reviewTone = reviews.length ? '#6b4f9a' : '#145238'
+  const tasksDone = checklistSummary
+    ? (checklistSummary.totalCompleted ?? checklistSummary.nonHourly.completed + checklistSummary.hourly.completed)
+    : null
+  const tasksCard = checklistSummary
+    ? card(`المهام المنفذة في الوردية (غير ساعية: ${checklistSummary.nonHourly.completed} من ${checklistSummary.nonHourly.scheduled})`, tasksDone)
+    : card('المهام المنفذة في الوردية', '—')
+  const followUpCount = Array.isArray(complaintFollowUps) ? complaintFollowUps.length : '—'
   const detail = (title: string, value: unknown, tone: string) => `<div style="display:inline-block;min-width:28%;margin:4px 1%;padding:10px 12px;border-radius:10px;background:${tone};color:#ffffff;text-align:center"><strong style="display:block;font-size:20px">${escapeHtml(value)}</strong><span style="font-size:12px">${escapeHtml(title)}</span></div>`
-  return `<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;background:#f2f6f3;color:#1e2922;font-family:Arial,Tahoma,sans-serif"><div style="max-width:720px;margin:0 auto;padding:22px 12px"><div style="overflow:hidden;border:1px solid #d4e0d6;border-radius:18px;background:#ffffff;box-shadow:0 8px 24px rgba(31,67,48,.08)"><div style="background:#145238;padding:22px 24px;color:#ffffff"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="vertical-align:middle"><img src="https://raw.githubusercontent.com/mrraed222/MAHMOUD-RAED-OPERATION-MANGEMENT-ZAM/main/assets/logo/zam-logo.png" width="64" height="64" alt="شعار زام" style="display:block;width:64px;height:64px;object-fit:contain;border-radius:12px;background:#ffffff;padding:4px"></td><td style="vertical-align:middle;text-align:right;padding-right:14px"><div style="font-size:12px;opacity:.82">ZAM Operations</div><h1 style="margin:5px 0 0;font-size:24px;line-height:1.35">لوحة تقرير الوردية</h1><div style="margin-top:5px;font-size:13px;opacity:.88">${escapeHtml(branchName)} · ${escapeHtml(report.report_date || '—')} · وردية ${escapeHtml(shift || '—')}</div></td></tr></table></div><div style="padding:22px 20px"><div style="border:1px solid #e0e8e1;border-radius:12px;background:#f8fbf8;padding:14px 16px;margin-bottom:16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="color:#64736a;font-size:13px">المشرف</td><td style="text-align:left;font-weight:700">${escapeHtml(report.supervisor_name || '—')}</td></tr><tr><td style="color:#64736a;font-size:13px;padding-top:8px">حالة الفريق</td><td style="text-align:left;font-weight:700;color:#145238;padding-top:8px">${escapeHtml(status)}</td></tr></table></div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 -6px;width:calc(100% + 12px)"><tr>${card('إجمالي المبيعات', `${formatAmount(report.total_sales)} ر.س`)}${card('عدد الطلبات', report.orders_count ?? '—')}${card('متوسط الفاتورة', `${formatAmount(report.avg_ticket)} ر.س`)}${card('التقييمات الإيجابية', positiveReviews)}</tr><tr>${card('سجلات الهدر', waste.length, wasteTone)}${card('مشاكل الشفت', issues.length, issueTone)}${card('تعليقات جوجل', reviews.length, reviewTone)}${card('مشاكل تقنية', technicalIssues.length, technicalIssues.length ? '#a34b35' : '#145238')}</tr></table><div style="margin-top:18px;padding:16px;border-radius:12px;background:#f8f3ea;text-align:center"><div style="font-size:13px;color:#6b604d;margin-bottom:5px">ملخص المتابعة التشغيلية</div>${detail('الهدر المسجل', waste.length, '#9b6a1f')}${detail('المشاكل المفتوحة', issues.length, '#a34b35')}${detail('مراجعات تحتاج متابعة', reviews.length, '#6b4f9a')}</div><div style="margin-top:18px;border-top:1px solid #e2e9e3;padding-top:14px;color:#64736a;font-size:13px;line-height:1.8"><strong style="color:#1e2922">ماذا ستجد في المرفق؟</strong><br>التقرير الكامل بصيغة PDF، متضمنًا تفاصيل التقرير والملاحظات والهدر ومشاكل الشفت والتعليقات المتاحة.</div></div><div style="padding:15px 20px;background:#f5f8f5;border-top:1px solid #e1e9e2;color:#708078;text-align:center;font-size:11px;line-height:1.7">ZAM Operations · هذه الرسالة ملخص بصري سريع، والمرجع الكامل هو ملف PDF المرفق.<br><a href="mailto:operation@zam.sa" style="color:#145238">operation@zam.sa</a></div></div></div></body></html>`
+  return `<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;background:#f2f6f3;color:#1e2922;font-family:Arial,Tahoma,sans-serif"><div style="max-width:720px;margin:0 auto;padding:22px 12px"><div style="overflow:hidden;border:1px solid #d4e0d6;border-radius:18px;background:#ffffff;box-shadow:0 8px 24px rgba(31,67,48,.08)"><div style="background:#145238;padding:22px 24px;color:#ffffff"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="vertical-align:middle"><img src="https://raw.githubusercontent.com/mrraed222/MAHMOUD-RAED-OPERATION-MANGEMENT-ZAM/main/assets/logo/zam-logo.png" width="64" height="64" alt="شعار زام" style="display:block;width:64px;height:64px;object-fit:contain;border-radius:12px;background:#ffffff;padding:4px"></td><td style="vertical-align:middle;text-align:right;padding-right:14px"><div style="font-size:12px;opacity:.82">ZAM Operations</div><h1 style="margin:5px 0 0;font-size:24px;line-height:1.35">لوحة تقرير الوردية</h1><div style="margin-top:5px;font-size:13px;opacity:.88">${escapeHtml(branchName)} · ${escapeHtml(report.report_date || '—')} · وردية ${escapeHtml(shift || '—')}</div></td></tr></table></div><div style="padding:22px 20px"><div style="border:1px solid #e0e8e1;border-radius:12px;background:#f8fbf8;padding:14px 16px;margin-bottom:16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="color:#64736a;font-size:13px">المشرف</td><td style="text-align:left;font-weight:700">${escapeHtml(report.supervisor_name || '—')}</td></tr><tr><td style="color:#64736a;font-size:13px;padding-top:8px">حالة الفريق</td><td style="text-align:left;font-weight:700;color:#145238;padding-top:8px">${escapeHtml(status)}</td></tr></table></div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 -6px;width:calc(100% + 12px)"><tr>${card('إجمالي المبيعات', `${formatAmount(report.total_sales)} ر.س`)}${card('عدد الطلبات', report.orders_count ?? '—')}${card('متوسط الفاتورة', `${formatAmount(report.avg_ticket)} ر.س`)}${card('التقييمات الإيجابية', positiveReviews)}</tr><tr>${tasksCard}${card('سجلات الهدر', waste.length, wasteTone)}${card('مشاكل الشفت', issues.length, issueTone)}${card('مشاكل تقنية مفتوحة', technicalIssues.length, technicalIssues.length ? '#a34b35' : '#145238')}</tr><tr>${card('تعليقات جوجل ماب', reviews.length, reviewTone)}${card('متابعة شكاوى العملاء', followUpCount, Array.isArray(complaintFollowUps) && complaintFollowUps.length ? '#6b4f9a' : '#145238')}${card('مهام غير منفذة', checklistSummary ? checklistSummary.nonHourly.incomplete + checklistSummary.hourly.notPerformed : '—', checklistSummary && (checklistSummary.nonHourly.incomplete + checklistSummary.hourly.notPerformed) ? '#a34b35' : '#145238')}${card('حالة الفريق', status)}</tr></table><div style="margin-top:18px;padding:16px;border-radius:12px;background:#f8f3ea;text-align:center"><div style="font-size:13px;color:#6b604d;margin-bottom:5px">ملخص المتابعة التشغيلية</div>${detail('المهام المنفذة', tasksDone ?? '—', '#145238')}${detail('الهدر المسجل', waste.length, '#9b6a1f')}${detail('مشاكل تقنية مفتوحة', technicalIssues.length, '#a34b35')}${detail('شكاوى تحتاج متابعة', followUpCount, '#6b4f9a')}</div><div style="margin-top:18px;border-top:1px solid #e2e9e3;padding-top:14px;color:#64736a;font-size:13px;line-height:1.8"><strong style="color:#1e2922">ماذا ستجد في المرفق؟</strong><br>التقرير الكامل بصيغة PDF، متضمنًا المهام المنفذة والهدر ومشاكل الشفت والمشاكل التقنية المفتوحة وتعليقات جوجل ماب ومتابعة شكاوى العملاء في جداول.</div></div><div style="padding:15px 20px;background:#f5f8f5;border-top:1px solid #e1e9e2;color:#708078;text-align:center;font-size:11px;line-height:1.7">ZAM Operations · هذه الرسالة ملخص بصري سريع، والمرجع الكامل هو ملف PDF المرفق.<br><a href="mailto:operation@zam.sa" style="color:#145238">operation@zam.sa</a></div></div></div></body></html>`
 }
 
 Deno.serve(async (req: Request) => {
@@ -257,16 +266,36 @@ Deno.serve(async (req: Request) => {
     if (!report) return json({ ok: false, message: 'التقرير غير موجود.' }, 404)
     const branchName = clean(report.branches?.name || 'فرع غير محدد', 160)
 
-    const [waste, issues, reviews, technicalIssues, checklistSummary] = await Promise.all([
+    const branchId = report.branch_id && isValidUuid(report.branch_id) ? report.branch_id : null
+    const [waste, issues, reviews, technicalIssues, complaintFollowUps, checklistSummary] = await Promise.all([
       fetchAllPages((from, to) => admin.from('waste_logs').select('*')
         .eq('report_id', reportId).order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to)),
       fetchAllPages((from, to) => admin.from('shift_issues').select('*')
         .eq('report_id', reportId).order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to)),
       fetchAllPages((from, to) => admin.from('negative_reviews').select('*')
         .eq('report_id', reportId).order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to)),
+      // Same card as the report page: open technical issues in the branch,
+      // plus any issue explicitly linked to this report (even if resolved).
       fetchAllPages((from, to) => admin.from('technical_issues')
-        .select('id,report_id,title,description,source,priority,status,created_at,resolved_at')
-        .eq('report_id', reportId).order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to)),
+        .select('id,report_id,branch_id,title,description,source,priority,status,internal_comment,created_at,resolved_at')
+        .or(branchId
+          ? `report_id.eq.${reportId},and(branch_id.eq.${branchId},status.eq.open)`
+          : `report_id.eq.${reportId}`)
+        .order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)),
+      // Customer-complaint follow-up card: open negative reviews in the branch.
+      branchId
+        ? admin.from('negative_reviews')
+          .select('id,report_id,comment_text,review_type,status,owner,action_taken,customer_rating,closed_at,created_at,daily_reports!inner(branch_id,report_date,shift_type)')
+          .filter('daily_reports.branch_id', 'eq', branchId)
+          .or('review_type.eq.negative,review_type.is.null')
+          .or('status.is.null,status.neq.مغلقة')
+          .order('created_at', { ascending: false })
+          .limit(50)
+          .then(({ data, error }) => {
+            if (error) throw error
+            return (data || []) as Array<Record<string, unknown>>
+          })
+        : Promise.resolve([] as Array<Record<string, unknown>>),
       loadReportChecklistSummary(admin, report, branchName),
     ])
 
@@ -298,6 +327,7 @@ Deno.serve(async (req: Request) => {
       issues,
       reviews,
       technicalIssues,
+      complaintFollowUps,
     })
     if (pdfBytes.length < 5 || new TextDecoder().decode(pdfBytes.subarray(0, 5)) !== '%PDF-') {
       throw new FunctionError(500, 'pdf_generation_failed')
@@ -326,7 +356,7 @@ Deno.serve(async (req: Request) => {
       recipients,
       pdfFilename,
       pdfBytes,
-      html: emailHtml(report, branchName, waste, issues, reviews, technicalIssues),
+      html: emailHtml(report, branchName, waste, issues, reviews, technicalIssues, checklistSummary, complaintFollowUps),
     })
     const payloadSha256 = await sha256Hex(JSON.stringify(payload))
     const delivery = await sendReportEmailOnce({

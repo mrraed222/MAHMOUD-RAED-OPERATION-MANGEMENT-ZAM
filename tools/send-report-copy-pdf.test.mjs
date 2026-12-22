@@ -7,6 +7,8 @@ import { buildChecklistSummary, buildShiftWindow } from '../supabase/functions/s
 const drawn = [];
 const pages = [];
 const boxes = [];
+const gridRects = [];
+const gridLines = [];
 const embeddedFiles = [];
 const registeredFonts = [];
 const measured = [];
@@ -29,7 +31,7 @@ class FakeJsPdf {
   setFontSize(size) { fontState.size = size; }
   setTextColor() {}
   setFillColor() {}
-  rect() {}
+  rect(x, y, width, height, style) { gridRects.push({ x, y, width, height, style, page: this.page.number }); }
   roundedRect(x, y, width, height, rx, ry, style) {
     boxes.push({ x, y, width, height, rx, ry, style, page: this.page.number });
   }
@@ -38,7 +40,8 @@ class FakeJsPdf {
   text(text, x, y, options) { drawn.push({ text, x, y, options, page: this.page.number }); }
   setDrawColor() {}
   setLineWidth() {}
-  line() {}
+  line(x1, y1, x2, y2) { gridLines.push({ x1, y1, x2, y2, page: this.page.number }); }
+  lines() {}
   output(type) {
     assert.equal(type, 'arraybuffer');
     return new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]).buffer;
@@ -54,6 +57,7 @@ const pdfBytes = await buildDailyReportPdf({
   logoDataUri: null,
   report: {
     id: '30000000-0000-4000-8000-000000000001',
+    branch_id: 'branch-a',
     created_at: '2026-11-22T20:30:00.000Z',
     supervisor_name: 'محمود شريف',
     report_date: '2026-11-22',
@@ -81,8 +85,12 @@ const pdfBytes = await buildDailyReportPdf({
   ],
   technicalIssues: [
     { id: 'issue-1', report_id: '30000000-0000-4000-8000-000000000001', title: 'عطل الشاشة', description: 'تحتاج إلى صيانة', source: 'manual', priority: 'high', status: 'open', created_at: 'وقت البلاغ', resolved_at: null, internal_comment: 'INTERNAL_COMMENT_SECRET_MARKER' },
-    { id: 'issue-historical', report_id: null, title: 'بلاغ تاريخي يجب استبعاده', description: 'غير مرتبط' },
-    { id: 'issue-other-report', report_id: '30000000-0000-4000-8000-000000000002', title: 'بلاغ تقرير آخر يجب استبعاده', description: 'رابط مختلف' },
+    { id: 'issue-other-branch', report_id: null, branch_id: 'branch-b', title: 'بلاغ فرع آخر يجب استبعاده', description: 'فرع مختلف', status: 'open' },
+    { id: 'issue-resolved-unlinked', report_id: null, branch_id: 'branch-a', title: 'بلاغ محلول غير مرتبط يجب استبعاده', description: 'محلول', status: 'resolved' },
+    { id: 'issue-open-branch', report_id: null, branch_id: 'branch-a', title: 'بلاغ مفتوح في الفرع', description: 'غير مرتبط بالتقرير لكنه مفتوح', source: 'fridge', priority: 'high', status: 'open', created_at: '2026-11-22T10:00:00.000Z', internal_comment: 'الاتصال بالفني بعد يومين' },
+  ],
+  complaintFollowUps: [
+    { comment_text: 'شكوى سابقة ما زالت مفتوحة', status: 'معلقة', owner: 'مشرف الشفت', action_taken: 'متابعة مع الفرع', daily_reports: { branch_id: 'branch-a', report_date: '2026-11-20', shift_type: 'Morning' } },
   ],
 });
 
@@ -93,22 +101,33 @@ assert.equal(pdfMetadata.fileId, '30000000000040008000000000000001', 'PDF ID sho
 assert.deepEqual(embeddedFiles, [{ filename: 'ZamArabicSans-Regular.ttf', base64: fontBase64 }], 'the unified Arabic/Latin TTF should be embedded once');
 assert.deepEqual(registeredFonts, [{ filename: 'ZamArabicSans-Regular.ttf', fontName: 'ZamArabicSans', style: 'normal' }]);
 assert.ok(measured.length > 5, 'text width should be measured for line wrapping');
-assert.ok(measured.some(text => text.includes('محمود شريف')), 'supervisor should be measured as the original logical Arabic text');
-assert.ok(drawn.some(item => item.text === 'المشرف: محمود شريف' && item.y < 96), 'supervisor name should appear in the report header');
+assert.ok(drawn.some(item => item.text.includes('محمود شريف')), 'supervisor should render as the original logical Arabic text');
+assert.ok(drawn.some(item => item.text.includes('المشرف: محمود شريف') && item.y < 116), 'supervisor name should appear in the report header');
 assert.ok(!drawn.some(item => ['الفرع', 'الوردية', 'التاريخ'].includes(item.text)), 'crossed metadata cards should be removed');
-assert.ok(drawn.some(item => item.text.includes('زام الرئيسي') && item.y < 96), 'branch context in the header should remain');
-assert.ok(drawn.some(item => item.text.includes('2026-11-22') && item.y < 96), 'date context in the header should remain');
+assert.ok(drawn.some(item => item.text.includes('زام الرئيسي') && item.y < 116), 'branch context in the header should remain');
+assert.ok(drawn.some(item => item.text.includes('2026-11-22') && item.y < 116), 'date context in the header should remain');
 assert.ok(drawn.length > 10 && drawn.every(item => ['right', 'center'].includes(item.options.align)), 'report text should use the right-aligned layout, with centered waste quantities');
 const contentWidth = 595.28 - 42 * 2;
-assert.ok(boxes.filter(box => Math.abs(box.width - contentWidth) < 0.01).length >= 5,
-  'shift issues, technical issues, and Google comments should use organized full-width cards');
+assert.ok(gridRects.filter(rect => Math.abs(rect.width - contentWidth) < 0.01).length >= 10,
+  'every report card should render as a full-width grid table');
+assert.ok(gridLines.some(line => line.x1 === line.x2 && line.y2 > line.y1),
+  'tables should draw vertical column rules, not text inside cards');
+assert.ok(boxes.some(box => Math.abs(box.width - contentWidth) < 0.01 && box.rx >= 8 && box.style === 'S'),
+  'tables should have curved outer corners, not sharp ones');
 const outputText = drawn.map(item => item.text).join(' ');
-for (const expected of ['تقرير مشرف الوردية', 'محمود شريف', 'زام الرئيسي', 'إجمالي المبيعات', 'عدد الفواتير / الطلبات', '15', 'قهوة', 'تأخر صيانة الثلاجة', 'الحل / الإجراء المتخذ: تم فتح بلاغ', 'الحل / الإجراء المتخذ: —', 'الحل / إجراء المعالجة: تم التواصل مع العميل', 'MARKER_AFTER_900', 'MARKER_AFTER_12000', 'App A', 'مشاكل الوردية', 'المشاكل التقنية', 'الشكاوى وتعليقات خرائط Google', 'تعليق خرائط Google', 'تعليق Google Maps إيجابي ضمن التقرير', 'عطل الشاشة']) {
-  assert.ok(outputText.includes(expected), `PDF should include ${expected}`);
+const compactText = outputText.replace(/\s+/g, '');
+for (const expected of ['تقرير مشرف الوردية', 'محمود شريف', 'زام الرئيسي', 'إجمالي المبيعات', 'عدد الفواتير / الطلبات', '15', 'قهوة', 'الصنف', 'الكمية', 'السبب والتفصيل', 'إجمالي المهام المنفذة في الوردية', '42', 'تأخر صيانة الثلاجة', 'الإجراء المتخذ', 'تم فتح بلاغ', 'تم التواصل مع العميل', 'MARKER_AFTER_900', 'MARKER_AFTER_12000', 'App A', 'مشاكل الوردية', 'نوع المشكلة', 'المشاكل التقنية', 'تعليق المتابعة', 'بلاغ مفتوح في الفرع', 'الاتصال بالفني بعد يومين', 'تقييمات وشكاوى Google Maps', 'النوع', 'التعليق', 'المسؤول', 'تعليق Google Maps إيجابي ضمن التقرير', 'عطل الشاشة', 'متابعة شكاوى العملاء وحالة المعالجة', 'شكوى سابقة ما زالت مفتوحة']) {
+  assert.ok(outputText.includes(expected) || compactText.includes(expected.replace(/\s+/g, '')), `PDF should include ${expected}`);
 }
-assert.ok(!outputText.includes('INTERNAL_COMMENT_SECRET_MARKER'), 'PDF must never expose a technical-issue internal comment');
-assert.ok(!outputText.includes('بلاغ تاريخي يجب استبعاده'), 'the PDF must exclude unlinked historical technical issues');
-assert.ok(!outputText.includes('بلاغ تقرير آخر يجب استبعاده'), 'the PDF must exclude issues linked to another report');
+assert.ok(!outputText.includes('بلاغ فرع آخر يجب استبعاده'), 'the PDF must exclude open issues from another branch');
+assert.ok(!outputText.includes('بلاغ محلول غير مرتبط يجب استبعاده'), 'the PDF must exclude resolved unlinked issues');
+assert.ok(compactText.includes('INTERNAL_COMMENT_SECRET_MARKER'), 'the follow-up comment column should show the technical follow-up note to the report recipients');
+const indexSource = readFileSync(new URL('../supabase/functions/send-report-copy/index.ts', import.meta.url), 'utf8');
+assert.match(indexSource, /report_id\.eq\.\$\{reportId\},and\(branch_id\.eq\.\$\{branchId\},status\.eq\.open\)/,
+  'technical issues must be scoped to this report plus open issues in its branch');
+assert.match(indexSource, /daily_reports!inner\(branch_id,report_date,shift_type\)/,
+  'complaint follow-ups must be scoped to the report branch');
+assert.match(indexSource, /المهام المنفذة في الوردية/, 'the email body itself must show executed tasks');
 const payload = buildReportEmailPayload({
   from: 'ZAM Reports <reports@example.test>',
   report: { report_date: '2026-11-22', shift_type: 'Evening' },
@@ -169,10 +188,26 @@ const checklistSummary = buildChecklistSummary({
 assert.deepEqual(checklistSummary, {
   nonHourly: { scheduled: 4, completed: 2, incomplete: 2 },
   hourly: { completed: 1, notPerformed: 1 },
+  totalCompleted: 3,
 }, 'checklist counts must respect recurrence, branch, shift, and the one-hour reporting grace');
+
+// A morning task recorded late (after the 16:30 grace end) for the same
+// business date still counts, matching the branch checklist dashboard.
+const lateSummary = buildChecklistSummary({
+  branchId, branchName: 'زام الرئيسي', reportDate, shiftType: 'Morning', branchHours,
+  templates: [
+    { id: 'morning-task', branch_id: branchId, shift_type: 'Morning', frequency: 'daily', task_type: 'standard', is_active: true },
+  ],
+  logs: [
+    { template_id: 'morning-task', branch_id: branchId, status: 'Completed', execution_date: reportDate, shift_type: 'Morning', created_at: '2026-11-25T16:00:00.000Z' },
+  ],
+  hourlyLogs: [],
+});
+assert.equal(lateSummary.nonHourly.completed, 1, 'late-recorded morning tasks must count as executed');
+assert.equal(lateSummary.totalCompleted, 1);
 
 const pdfSource = readFileSync(new URL('../supabase/functions/send-report-copy/report-pdf.mjs', import.meta.url), 'utf8');
 assert.match(pdfSource, /const lineHeight = size \* 1\.7;/, 'PDF paragraph lines must have readable vertical spacing');
-assert.match(pdfSource, /function addSection\(title\) \{\s*ensureSpace\(72\);\s*y \+= 32;/,
+assert.match(pdfSource, /function addSection\(title\) \{\s*ensureSpace\(96\);\s*y \+= 26;/,
   'section headings must retain the adjusted spacing');
 console.log('send-report-copy PDF builder tests: passed (jsPDF mocks; no email sent)');

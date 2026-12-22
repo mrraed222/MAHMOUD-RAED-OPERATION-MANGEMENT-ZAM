@@ -51,9 +51,9 @@ assert.match(pagination, /\.eq\(filterColumn, filterValue\)[\s\S]*?\.range\(from
   'the report detail helper must query exact-linked child pages');
 assert.match(reportLog, /String\(issue\.report_id\)\s*===\s*String\(report\.id\)/,
   'detail rendering input must be filtered again by exact ID');
-assert.match(edge, /admin\.from\('technical_issues'\)[\s\S]*?\.eq\('report_id', reportId\)/,
-  'the report-copy PDF query must use the same exact saved report UUID');
-assert.match(pdf, /String\(row\.report_id\) === reportId/,
-  'the PDF builder must reject unlinked historical or different-report rows even if accidentally supplied');
+assert.match(edge, /admin\.from\('technical_issues'\)[\s\S]*?report_id\.eq\.\$\{reportId\},and\(branch_id\.eq\.\$\{branchId\},status\.eq\.open\)/,
+  'the report-copy PDF query must use the exact report UUID plus open issues in its branch');
+assert.match(pdf, /String\(row\?\.report_id\) === reportId[\s\S]*?row\?\.status === 'open'[\s\S]*?String\(row\?\.branch_id\) === String\(report\.branch_id\)/,
+  'the PDF builder must reject other-branch or resolved unlinked rows even if accidentally supplied');
 
 console.log('technical-issue report association static tests: passed');
