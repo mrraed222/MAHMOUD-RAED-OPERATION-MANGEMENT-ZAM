@@ -68,7 +68,7 @@ test('midnight grace uses the original occurrence date for reads and deduplicati
   assert.match(worker, /const reminderDate = scheduledDateForTime\(t\.target_time, now, today\)/);
   assert.match(worker, /log_date=\$\{reminderDateFilter\}/);
   assert.match(worker, /task_reminder_logs', \{ template_id: t\.id, log_date: reminderDate \}/);
-  assert.match(worker, /const scheduleDate = scheduledDateForTime\(\s*sch\.send_time, now, today, noEarlySend \? SCHEDULED_AUTOMATION_GRACE_MINUTES : 7,\s*\)/);
+  assert.match(worker, /const scheduleDate = occurrenceDateForSchedule\(sch, now, today\)/);
   assert.match(worker, /sch\.last_run_date === scheduleDate/);
   assert.match(worker, /\{ last_run_date: scheduleDate \}/);
   assert.doesNotMatch(worker, /if \(!schedules\.length\)\s*\{\s*return/,

@@ -49,7 +49,7 @@ test('automation inline script parses and successful gate loads schedules and au
   assert.equal(elements.get('active-count').textContent,1);
   assert.equal(elements.get('recipient-list').getAttribute('aria-busy'),'false');
   assert.equal(elements.get('save-recipients').disabled,false);
-  assert.equal(elements.get('automation-kpi-recipients').textContent,0, 'eligible but unconfigured accounts are not saved recipients');
+  assert.match(elements.get('dash-schedules-detail').textContent,/0 مستلم محفوظ/, 'eligible but unconfigured accounts are not saved recipients');
 });
 
 test('schedule and recipient failures render errors and retry handlers recover', async () => {
@@ -68,7 +68,7 @@ test('recipient KPI counts saved selections, not every eligible candidate', asyn
   const recipients=[{profile_id:'owner',role:'Owner',is_selected:true,is_configured:true,can_be_primary:true},{profile_id:'selected',role:'Manager',is_selected:true,is_configured:true},{profile_id:'candidate',role:'Manager',is_selected:false,is_configured:true}];
   const {elements}=pageHarness({recipients});
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(elements.get('automation-kpi-recipients').textContent,2);
+  assert.match(elements.get('dash-schedules-detail').textContent,/2 مستلم محفوظ/);
 });
 
 test('saving recipient choices calls the guarded RPC and refreshes the list', async () => {

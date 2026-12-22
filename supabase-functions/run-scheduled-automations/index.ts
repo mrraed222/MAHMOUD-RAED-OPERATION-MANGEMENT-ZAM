@@ -1,11 +1,69 @@
 // كل الاستعلامات عبر REST مباشرة بمفتاح service_role.
 // @ts-ignore ملف المساعد محلي ويُضمّن مع دالة Supabase عند النشر.
-import { authorizeAutomationRequest, buildBranchPerformanceKpis, buildChecklistShiftSummary, buildPendingBranchShiftTasks, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, isScheduledTimeDue, missedReportIdempotencyKey, profileMatchesReminderShift, riyadhClockDate, SCHEDULED_AUTOMATION_GRACE_MINUTES, scheduledDateForTime, scheduledReminderShift, shouldRunMissedReportSchedule, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
+import { authorizeAutomationRequest, buildBranchPerformanceKpis, buildChecklistShiftSummary, buildPendingBranchShiftTasks, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, isScheduledTimeDue, missedReportIdempotencyKey, missedReportShifts, occurrenceDateForSchedule, profileMatchesReminderShift, riyadhClockDate, SCHEDULED_AUTOMATION_GRACE_MINUTES, scheduledDateForTime, scheduledReminderShift, shouldRunMissedReportSchedule, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
+// @ts-ignore حزم خارجية تُحل عند نشر Supabase.
+import { jsPDF } from 'npm:jspdf@4.2.1'
+// @ts-ignore ملف المساعد محلي ويُضمّن مع دالة Supabase عند النشر.
+import { buildAutomationSummaryPdf } from './automation-pdf.mjs'
 
 // ============ وصول قاعدة البيانات عبر REST ============
 const SB_URL = Deno.env.get('SUPABASE_URL') || ''
 const SR_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
 const NO_EARLY_SCHEDULE_TYPES = new Set(['missed_report_alert', 'supervisor_task_reminder'])
+const FONT_ASSET_URL = 'https://raw.githubusercontent.com/mrraed222/MAHMOUD-RAED-OPERATION-MANGEMENT-ZAM/69c8cab2662f96eced304428b768c32c82e2d43f/supabase/functions/send-report-copy/assets/ZamArabicSans-Regular.ttf'
+const LOGO_ASSET_URL = 'https://raw.githubusercontent.com/mrraed222/MAHMOUD-RAED-OPERATION-MANGEMENT-ZAM/main/assets/logo/zam-logo.png'
+let fontBase64Promise: Promise<string | null> | null = null
+let logoDataUriPromise: Promise<string | null> | null = null
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let index = 0; index < bytes.length; index += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 8192))
+  }
+  return btoa(binary)
+}
+
+async function loadFontBase64(): Promise<string | null> {
+  if (!fontBase64Promise) {
+    fontBase64Promise = (async () => {
+      try {
+        const response = await fetch(FONT_ASSET_URL)
+        if (!response.ok) return null
+        return bytesToBase64(new Uint8Array(await response.arrayBuffer()))
+      } catch { return null }
+    })()
+  }
+  const value = await fontBase64Promise
+  if (!value) fontBase64Promise = null
+  return value
+}
+
+async function loadLogoDataUri(): Promise<string | null> {
+  if (!logoDataUriPromise) {
+    logoDataUriPromise = (async () => {
+      try {
+        const response = await fetch(LOGO_ASSET_URL)
+        if (!response.ok) return null
+        return `data:image/png;base64,${bytesToBase64(new Uint8Array(await response.arrayBuffer()))}`
+      } catch { return null }
+    })()
+  }
+  const value = await logoDataUriPromise
+  if (!value) logoDataUriPromise = null
+  return value
+}
+
+async function summaryPdfAttachment(filename: string, input: any) {
+  const fontBase64 = await loadFontBase64()
+  if (!fontBase64) return []
+  try {
+    const bytes = await buildAutomationSummaryPdf({ jsPDF, fontBase64, logoDataUri: await loadLogoDataUri(), ...input })
+    return [{ filename, content: bytesToBase64(bytes) }]
+  } catch (error) {
+    console.error('summary PDF build failed:', error)
+    return []
+  }
+}
 
 function sbHeaders(prefer?: string): Record<string, string> {
   const h: Record<string, string> = {
@@ -206,7 +264,7 @@ function branchPerformanceCard(branch: any, stats: any, wasteCount: number, issu
 }
 
 // الإرسال عبر Resend من دومين زام + تسجيل كل محاولة في email_logs
-async function sendEmail(resendKey: string, to: string[], subject: string, html: string, idempotencyKey?: string) {
+async function sendEmail(resendKey: string, to: string[], subject: string, html: string, idempotencyKey?: string, attachments: any[] = []) {
   if (!to.length) return false
   const from = Deno.env.get('RESEND_FROM') || 'ZAM Operations <operations@zam.sa>'
   const recipients = to.join(',')
@@ -219,7 +277,7 @@ async function sendEmail(resendKey: string, to: string[], subject: string, html:
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ from, to, subject, html }),
+      body: JSON.stringify({ from, to, subject, html, ...(attachments.length ? { attachments } : {}) }),
     })
     const ok = res.ok
     let errorMsg: string | null = null
@@ -377,9 +435,7 @@ Deno.serve(async (req: Request) => {
       if (sch.branch_id && !isBranchActive(sch.branch_id)) continue
       const noEarlySend = NO_EARLY_SCHEDULE_TYPES.has(sch.report_type)
       if (noEarlySend ? !isScheduledTimeDue(sch.send_time, now) : !timeMatches(sch.send_time, now)) continue
-      const scheduleDate = scheduledDateForTime(
-        sch.send_time, now, today, noEarlySend ? SCHEDULED_AUTOMATION_GRACE_MINUTES : 7,
-      )
+      const scheduleDate = occurrenceDateForSchedule(sch, now, today)
       if (sch.last_run_date === scheduleDate) continue
       if (sch.report_type === 'missed_report_alert' && !shouldRunMissedReportSchedule(schedules, sch, now, today, scheduleDate)) continue
       const reportsOnScheduleDate = reportsForScheduledWork.filter((report: any) => report.report_date === scheduleDate)
@@ -388,19 +444,103 @@ Deno.serve(async (req: Request) => {
       // ============ ملخص تشيك ليست بالفئات ============
       if (sch.report_type === 'checklist_summary') {
         const scopeBranches = sch.branch_id ? operationalBranches.filter((b: any) => b.id === sch.branch_id) : operationalBranches
-        let body = sectionTitle(`ملخص تنفيذ التشيك ليست - ${scheduleDate}`)
         const shifts = sch.shift_type === 'Morning' || sch.shift_type === 'Evening' ? [sch.shift_type] : ['Morning', 'Evening']
         const shiftNames: Record<string, string> = { Morning: 'الوردية الصباحية', Evening: 'الوردية المسائية' }
+        const percent = (done: number, total: number) => total ? `${Math.round(done * 100 / total)}%` : '—'
+        const branchRows: any[] = []
+        const categoryRows: string[][] = []
+        const pendingRows: string[][] = []
+        let grandDone = 0
+        let grandTotal = 0
         for (const b of scopeBranches) {
-          body += `<div style="margin-bottom:16px;"><div style="font-weight:700;color:#33210d;margin-bottom:6px;">${escapeHtml(b.name)}</div>`
+          let branchDone = 0
+          let branchTotal = 0
           for (const shift of shifts) {
             const summary = buildChecklistShiftSummary(allTemplates, logsForScheduledWork, { branchId: b.id, shiftType: shift, date: scheduleDate })
-            body += sectionTitle(shiftNames[shift] || escapeHtml(shift))
-            body += listBlock(summary.map((row: any) => `${escapeHtml(row.category)}: <b>${row.done}</b> من ${row.total}`))
+            const done = summary.reduce((sum: number, row: any) => sum + row.done, 0)
+            const total = summary.reduce((sum: number, row: any) => sum + row.total, 0)
+            branchDone += done
+            branchTotal += total
+            for (const row of summary) {
+              categoryRows.push([b.name, shiftNames[shift], row.category, `${row.done} / ${row.total}`, percent(row.done, row.total)])
+            }
+            const pending = buildPendingBranchShiftTasks(allTemplates, logsForScheduledWork, {
+              branchId: b.id, shiftType: shift, date: scheduleDate,
+            })
+            for (const row of pending.slice(0, 20)) {
+              pendingRows.push([b.name, shiftNames[shift], row.task.category || 'غير مصنف', row.task.task_title])
+            }
+            if (pending.length > 20) pendingRows.push([b.name, shiftNames[shift], '—', `و${pending.length - 20} مهمة متبقية أخرى`])
           }
-          body += '</div>'
+          grandDone += branchDone
+          grandTotal += branchTotal
+          branchRows.push({ branch: b, done: branchDone, total: branchTotal })
         }
-        scheduleOk = await sendEmail(resendKey, await resolveRecipients(sch), `ملخص تشيك ليست - ${scheduleDate}`, emailShell('ملخص قوائم التحقق اليومية', body))
+        const overallPercent = percent(grandDone, grandTotal)
+        let body = sectionTitle(`ملخص تنفيذ التشيك ليست - ${scheduleDate}`)
+        body += emailKpiGrid([
+          emailKpiCell('نسبة التنفيذ العامة', overallPercent, `${grandDone} من ${grandTotal} مهمة`, grandTotal && grandDone === grandTotal ? '#257443' : '#a2241b'),
+          emailKpiCell('مهام متبقية', grandTotal - grandDone, 'في كل الفروع ضمن النطاق', '#a2241b'),
+          emailKpiCell('الفروع ضمن النطاق', scopeBranches.length, shifts.map((shift: string) => shiftNames[shift]).join(' + ')),
+          emailKpiCell('التاريخ', scheduleDate, 'بتوقيت الرياض'),
+        ])
+        body += sectionTitle('تنفيذ كل فرع')
+        body += listBlock(branchRows.map((row: any) =>
+          `${escapeHtml(row.branch.name)}: <b>${percent(row.done, row.total)}</b> (${row.done} / ${row.total})`))
+        body += sectionTitle('التنفيذ بالفئات')
+        body += listBlock(categoryRows.map((row: string[]) =>
+          `${escapeHtml(row[0])} · ${escapeHtml(row[1])} · ${escapeHtml(row[2])}: <b>${escapeHtml(row[4])}</b> (${escapeHtml(row[3])})`))
+        body += sectionTitle('المهام المتبقية')
+        body += pendingRows.length
+          ? listBlock(pendingRows.map((row: string[]) => `${escapeHtml(row[0])} · ${escapeHtml(row[1])} · ${escapeHtml(row[3])}`))
+          : '<div style="color:#257443;font-size:13px;">كل المهام منفذة.</div>'
+        body += '<p style="margin:14px 0 0;color:#6a5d52;font-size:12px;">التفاصيل الكاملة في ملف PDF المرفق.</p>'
+        const attachments = await summaryPdfAttachment(`zam-checklist-summary-${scheduleDate}.pdf`, {
+          title: 'ملخص تنفيذ التشيك ليست',
+          subtitle: `${scheduleDate} · ${shifts.map((shift: string) => shiftNames[shift]).join(' + ')}`,
+          kpis: [
+            { label: 'نسبة التنفيذ العامة', value: overallPercent, detail: `${grandDone} من ${grandTotal} مهمة`, alert: grandTotal > 0 && grandDone < grandTotal },
+            { label: 'مهام متبقية', value: String(grandTotal - grandDone), detail: 'في كل الفروع ضمن النطاق', alert: grandTotal - grandDone > 0 },
+            { label: 'الفروع ضمن النطاق', value: String(scopeBranches.length), detail: shifts.map((shift: string) => shiftNames[shift]).join(' + ') },
+          ],
+          tables: [
+            {
+              title: 'تنفيذ كل فرع',
+              columns: [
+                { title: 'الفرع', weight: 2 },
+                { title: 'المنفذ / الإجمالي', weight: 1.2, align: 'center' },
+                { title: 'النسبة', weight: 0.8, align: 'center' },
+                { title: 'المتبقي', weight: 0.8, align: 'center' },
+              ],
+              rows: branchRows.map((row: any) => [row.branch.name, `${row.done} / ${row.total}`, percent(row.done, row.total), String(row.total - row.done)]),
+              emptyMessage: 'لا توجد فروع ضمن النطاق.',
+            },
+            {
+              title: 'التنفيذ بالفئات',
+              columns: [
+                { title: 'الفرع', weight: 1.4 },
+                { title: 'الوردية', weight: 1.1 },
+                { title: 'الفئة', weight: 1.2 },
+                { title: 'المنفذ / الإجمالي', weight: 1.1, align: 'center' },
+                { title: 'النسبة', weight: 0.7, align: 'center' },
+              ],
+              rows: categoryRows,
+              emptyMessage: 'لا توجد مهام مجدولة.',
+            },
+            {
+              title: 'المهام المتبقية',
+              columns: [
+                { title: 'الفرع', weight: 1.3 },
+                { title: 'الوردية', weight: 1.1 },
+                { title: 'الفئة', weight: 1.1 },
+                { title: 'المهمة', weight: 2.5 },
+              ],
+              rows: pendingRows,
+              emptyMessage: 'كل المهام منفذة.',
+            },
+          ],
+        })
+        scheduleOk = await sendEmail(resendKey, await resolveRecipients(sch), `ملخص تشيك ليست ${overallPercent} - ${scheduleDate}`, emailShell('ملخص تنفيذ التشيك ليست', body), undefined, attachments)
       }
 
       // ============ ملخص أداء التقارير ============
@@ -464,18 +604,66 @@ Deno.serve(async (req: Request) => {
         body += branchPerformance.map((row: any) => branchPerformanceCard(
           row.branch, row.stats, wasteByBranch.get(row.branch.id) || 0, issuesByBranch.get(row.branch.id) || 0,
         )).join('')
-        scheduleOk = await sendEmail(resendKey, await resolveRecipients(sch), `ملخص أداء الفروع - ${scheduleDate}`, emailShell('ملخص أداء التقارير', body, '#4b3621'))
+        const managerAttachments = await summaryPdfAttachment(`zam-branch-performance-${scheduleDate}.pdf`, {
+          title: 'ملخص أداء الفروع وتسليم التقارير',
+          subtitle: `${scheduleDate} · الورديتان الصباحية والمسائية`,
+          kpis: [
+            { label: 'الفروع النشطة', value: String(scopeBranches.length), detail: 'ضمن نطاق هذا الملخص' },
+            { label: 'تقارير الورديات المسلّمة', value: deliveryValue, detail: deliveryDetail, alert: expectedShiftCount > 0 && deliveredShiftCount < expectedShiftCount },
+            { label: 'إجمالي المبيعات', value: salesReportCount ? formatRiyal(totalSales) : 'غير متوفر', detail: salesDetail },
+            { label: 'التشيك ليست المنفذة', value: totalTaskCount ? `${totalTaskDone} / ${totalTaskCount}` : 'لا توجد مهام', detail: totalTaskCount ? `${totalTaskCount - totalTaskDone} مهمة متبقية` : 'لا توجد مهام مجدولة', alert: totalTaskCount > totalTaskDone },
+            { label: 'سجلات الهدر', value: totalWaste, detail: submittedReportCount ? 'من التقارير المستلمة' : 'لا توجد تقارير مستلمة' },
+            { label: 'مشاكل الورديات', value: totalIssues, detail: submittedReportCount ? 'من التقارير المستلمة' : 'لا توجد تقارير مستلمة' },
+          ],
+          tables: [{
+            title: 'تسليم تقارير كل فرع ووردية',
+            columns: [
+              { title: 'الفرع', weight: 1.6 },
+              { title: 'الصباحية', weight: 1, align: 'center' },
+              { title: 'المسائية', weight: 1, align: 'center' },
+              { title: 'المهام المنفذة', weight: 1.2, align: 'center' },
+              { title: 'المبيعات', weight: 1.2, align: 'center' },
+            ],
+            rows: branchPerformance.map((row: any) => {
+              const byShift = new Map(row.stats.reportShifts.map((item: any) => [item.shiftType, item]))
+              return [
+                row.branch.name,
+                byShift.get('Morning')?.submitted ? 'تم الاستلام' : 'لم يتم',
+                byShift.get('Evening')?.submitted ? 'تم الاستلام' : 'لم يتم',
+                row.stats.checklist.total ? `${row.stats.checklist.done} / ${row.stats.checklist.total}` : 'لا توجد مهام',
+                row.stats.salesReportCount ? formatRiyal(row.stats.sales) : 'غير متوفر',
+              ]
+            }),
+            emptyMessage: 'لا توجد فروع ضمن النطاق.',
+          }],
+        })
+        scheduleOk = await sendEmail(resendKey, await resolveRecipients(sch), `ملخص أداء الفروع - ${scheduleDate}`, emailShell('ملخص أداء التقارير', body, '#4b3621'), undefined, managerAttachments)
       }
 
       // ============ تنبيه تأخر تسليم التقارير ============
       if (sch.report_type === 'missed_report_alert') {
         const scopeBranches = sch.branch_id ? operationalBranches.filter((b: any) => b.id === sch.branch_id) : operationalBranches
-        const reportedBranchIds = new Set(reportsOnScheduleDate.map((r: any) => r.branch_id))
-        const missing = scopeBranches.filter((b: any) => !reportedBranchIds.has(b.id))
+        const alertShifts = missedReportShifts(sch, now)
+        const shiftNames: Record<string, string> = { Morning: 'الصباحية', Evening: 'المسائية' }
+        const reportedKeys = new Set(reportsOnScheduleDate.map((r: any) => `${r.branch_id}|${r.shift_type}`))
+        const missing = scopeBranches.flatMap((branch: any) =>
+          alertShifts
+            .filter((shift: string) => !reportedKeys.has(`${branch.id}|${shift}`))
+            .map((shift: string) => ({ branch, shift })))
         if (missing.length) {
-          const body = alertBanner('تقارير لم تصل بعد', `${missing.length} من الفروع النشطة لم تسلّم تقريرها بتاريخ ${scheduleDate}.`) +
-            missing.map((branch: any) => alertTaskCard(branch.name, 'بانتظار التقرير اليومي', 'لم يُستلم تقرير لهذا الفرع حتى وقت إرسال التنبيه.')).join('')
-          scheduleOk = await sendEmail(resendKey, await resolveRecipients(sch), `⚠️ فروع لم ترسل تقريرها - ${scheduleDate}`, emailShell('تنبيه تأخر التقارير', body, '#ba1a1a'), missedReportIdempotencyKey(sch, scheduleDate) || undefined)
+          const body = alertBanner('تقارير ورديات لم تصل بعد', `${missing.length} تقرير وردية لم يُستلم بتاريخ ${scheduleDate}.`) +
+            missing.map((row: any) => alertTaskCard(
+              `${row.branch.name} — الوردية ${shiftNames[row.shift]}`,
+              'بانتظار تقرير الوردية',
+              'لم يُستلم تقرير هذه الوردية حتى وقت إرسال التنبيه. يرجى تسليمه الآن.',
+            )).join('')
+          const supervisorEmails = staffProfiles
+            .filter((p: any) => p.role === 'Supervisor'
+              && missing.some((row: any) => row.branch.id === p.branch_id
+                && (p.shift_type === row.shift || p.shift_type === 'Both' || !p.shift_type)))
+            .map((p: any) => p.email)
+          const recipients = [...new Set([...(await resolveRecipients(sch)), ...supervisorEmails])]
+          scheduleOk = await sendEmail(resendKey, recipients, `⚠️ تقارير ورديات لم تصل - ${scheduleDate}`, emailShell('تنبيه تأخر التقارير', body, '#ba1a1a'), missedReportIdempotencyKey(sch, scheduleDate) || undefined)
         }
       }
 

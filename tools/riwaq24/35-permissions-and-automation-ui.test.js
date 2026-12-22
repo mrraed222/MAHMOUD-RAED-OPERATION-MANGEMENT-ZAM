@@ -28,11 +28,11 @@ test('review migration keeps optional supervisor scope explicit', () => {
 });
 
 test('automation page presents configuration counters without claiming delivery success', () => {
-  assert.match(automation, /id="automation-kpi-active"/);
-  assert.match(automation, /id="automation-kpi-summaries"/);
-  assert.match(automation, /id="automation-kpi-reminders"/);
+  assert.match(automation, /id="dash-checklist-pct"/);
+  assert.match(automation, /id="dash-reports"/);
+  assert.match(automation, /id="dash-branch-rows"/);
   assert.match(automation, /function renderAutomationDashboard\(\)/);
-  assert.match(automation, /ليست إثباتًا لوصول البريد/);
+  assert.match(automation, /المحرك يفحص المواعيد كل 10 دقائق/);
 });
 
 test('automation page links manager summary to one email with both shifts and full-branch achievement', () => {
@@ -50,6 +50,6 @@ test('report email is a branded dashboard summary with operational counters', ()
   assert.match(emailFunction, /متوسط الفاتورة/);
   assert.match(emailFunction, /سجلات الهدر/);
   assert.match(emailFunction, /مشاكل الشفت/);
-  assert.match(emailFunction, /html: emailHtml\(report, branchName, waste, issues, reviews, technicalIssues\)/);
+  assert.match(emailFunction, /html: emailHtml\(report, branchName, waste, issues, reviews, technicalIssues, checklistSummary, complaintFollowUps\)/);
 });
 

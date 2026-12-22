@@ -13,6 +13,8 @@ import {
   isScheduledTimeDue,
   isScheduledChecklistTask,
   missedReportIdempotencyKey,
+  missedReportShifts,
+  occurrenceDateForSchedule,
   operationalShiftAtRiyadhTime,
   profileMatchesReminderShift,
   riyadhClockDate,
@@ -284,7 +286,7 @@ test('duplicate reports use the newest created_at, break ties by lowest ID, and 
   assert.equal(stats.duplicateReportCount, 2);
 });
 
-test('pending tasks require the employee, branch, shift, category and a completed matching occurrence', () => {
+test('pending tasks use shared branch completion and require branch, shift and category match', () => {
   const tasks = [
     baseTask({ id: 'done' }),
     baseTask({ id: 'pending' }),
@@ -300,8 +302,10 @@ test('pending tasks require the employee, branch, shift, category and a complete
     { template_id: 'pending', branch_id: branchId, execution_date: date, shift_type: 'Morning', executed_by: 'someone-else', status: 'completed' },
   ];
   const pending = buildPendingEmployeeTasks(tasks, logs, employee, { branchId, date });
-  assert.deepEqual(pending.map(row => row.task.id), ['pending']);
-  assert.equal(pending[0].shiftType, 'Morning');
+  assert.deepEqual(pending, [], 'a teammate completing a shared task closes it for every assignee');
+  const open = buildPendingEmployeeTasks([baseTask({ id: 'open' })], logs, employee, { branchId, date });
+  assert.deepEqual(open.map(row => row.task.id), ['open']);
+  assert.equal(open[0].shiftType, 'Morning');
   assert.deepEqual(buildPendingEmployeeTasks([tasks.find(task => task.id === 'other-branch')], logs, employee, { branchId, date }), []);
 });
 
@@ -412,4 +416,20 @@ test('multi-branch template links override legacy branch_id; unlinked templates 
   assert.equal(templateAppliesToBranch(linked, 'branch-3'), false);
   assert.equal(templateAppliesToBranch(global, 'branch-2'), true);
   assert.equal(buildPendingEmployeeTasks([linked], [], { id: 'waiter-2', role: 'Waiter', shift_type: 'Morning' }, { branchId: 'branch-2', date })[0].task.id, linked.id);
+});
+
+test('evening schedules after midnight belong to the shift start date', () => {
+  const now = riyadhClockDate(new Date('2026-12-22T23:50:00.000Z')); // 02:50 Riyadh next day
+  const today = '2026-12-23';
+  assert.equal(occurrenceDateForSchedule({ report_type: 'checklist_summary', shift_type: 'Evening', send_time: '02:45:00' }, now, today), '2026-12-22');
+  assert.equal(occurrenceDateForSchedule({ report_type: 'checklist_summary', shift_type: 'Morning', send_time: '15:45:00' }, now, today), today);
+  assert.equal(occurrenceDateForSchedule({ report_type: 'employee_task_reminder', shift_type: 'Evening', send_time: '23:30:00' }, now, today), today);
+});
+
+test('missed report alert targets the ended shift and honors explicit shift scope', () => {
+  const evening = riyadhClockDate(new Date('2026-12-22T14:20:00.000Z')); // 17:20 Riyadh
+  const morning = riyadhClockDate(new Date('2026-12-22T05:00:00.000Z')); // 08:00 Riyadh
+  assert.deepEqual(missedReportShifts({ shift_type: null }, evening), ['Morning']);
+  assert.deepEqual(missedReportShifts({ shift_type: null }, morning), ['Evening']);
+  assert.deepEqual(missedReportShifts({ shift_type: 'Evening' }, evening), ['Evening']);
 });

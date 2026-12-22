@@ -118,11 +118,11 @@ export function profileMatchesReminderShift(profileShift, configuredShift, remin
   return !hasConfiguredShift && (profileShift == null || profileShift === '');
 }
 
-export function isScheduledChecklistTask(task, date = new Date()) {
+export function isScheduledChecklistTask(task, date = new Date(), { includeHourly = false } = {}) {
   if (!task || task.is_active === false || task.active === false) return false;
   if (task.task_type === 'inventory_request' || task.task_type === 'inventory_count') return false;
   const frequency = String(task.frequency || 'daily').trim().toLowerCase();
-  if (frequency === 'hourly') return false;
+  if (frequency === 'hourly') return includeHourly;
   const today = riyadhDateParts(date);
   if (frequency === 'daily') return true;
   if (frequency === 'weekly') {
@@ -324,7 +324,7 @@ export function buildPendingEmployeeTasks(templates, logs, employee, {
       if (!taskMatchesBranchAndShift(task, branchId, shift, date)) continue;
       if (!assignedCategories.includes(task.category)) continue;
       const complete = (logs || []).some(log =>
-        logMatchesTaskOccurrence(log, task, { branchId, shiftType: shift, date, executedBy: employee.id }) &&
+        logMatchesTaskOccurrence(log, task, { branchId, shiftType: shift, date }) &&
         isChecklistComplete(log.status)
       );
       if (!complete) pending.push({ task, shiftType: shift });
@@ -371,4 +371,29 @@ export async function authorizeAutomationRequest(request, verifySecret) {
   } catch {
     return false;
   }
+}
+
+export function occurrenceDateForSchedule(schedule, current, currentDate) {
+  const base = scheduledDateForTime(
+    schedule?.send_time, current, currentDate,
+    schedule?.report_type === 'missed_report_alert' || schedule?.report_type === 'supervisor_task_reminder'
+      ? SCHEDULED_AUTOMATION_GRACE_MINUTES : 7,
+  );
+  const [hour] = String(schedule?.send_time ?? '').split(':').slice(0, 1).map(Number);
+  if (schedule?.shift_type === 'Evening' && Number.isInteger(hour) && hour < 5 && base === currentDate) {
+    const date = new Date(`${currentDate}T00:00:00.000Z`);
+    date.setUTCDate(date.getUTCDate() - 1);
+    return date.toISOString().slice(0, 10);
+  }
+  return base;
+}
+
+export function missedReportShifts(schedule, current) {
+  if (schedule?.shift_type === 'Morning' || schedule?.shift_type === 'Evening') return [schedule.shift_type];
+  const minutes = current.getUTCHours() * 60 + current.getUTCMinutes();
+  // Without an explicit shift, alert on the shift that has already ended:
+  // morning ends 15:30, evening ends 02:30 the next day.
+  if (minutes >= 930) return ['Morning'];
+  if (minutes >= 150 && minutes < 930) return ['Evening'];
+  return ['Evening'];
 }
