@@ -29,7 +29,7 @@ function cleanText(value) {
 }
 
 export async function buildAutomationSummaryPdf({ jsPDF, fontBase64, logoDataUri, title, subtitle, kpis = [], tables = [] }) {
-  const doc = new jsPDF({ unit: 'pt', format: [PAGE_WIDTH, PAGE_HEIGHT], compress: true, putOnlyUsedFonts: true });
+  const doc = new jsPDF({ unit: 'pt', format: [PAGE_WIDTH, PAGE_HEIGHT], compress: true, putOnlyUsedFonts: false });
   doc.addFileToVFS(FONT_FILE, fontBase64);
   doc.addFont(FONT_FILE, FONT_NAME, 'normal');
   doc.setFont(FONT_NAME, 'normal');
@@ -41,10 +41,16 @@ export async function buildAutomationSummaryPdf({ jsPDF, fontBase64, logoDataUri
     doc.setFontSize(size);
     doc.setTextColor(...color.map((channel) => Math.round(channel * 255)));
   }
+  const widthCache = new Map();
   function measure(text, size) {
+    const key = `${size}|${text}`;
+    const cached = widthCache.get(key);
+    if (cached !== undefined) return cached;
     doc.setFont(FONT_NAME, 'normal');
     doc.setFontSize(size);
-    return doc.getTextWidth(text);
+    const width = doc.getTextWidth(text);
+    widthCache.set(key, width);
+    return width;
   }
   function drawAt(text, x, baseline, size, color = COLORS.ink, align = 'right') {
     setTextStyle(size, color);
@@ -99,16 +105,25 @@ export async function buildAutomationSummaryPdf({ jsPDF, fontBase64, logoDataUri
     const text = cleanText(value) || '—';
     const lines = [];
     let current = '';
+    let currentWidth = 0;
+    const spaceWidth = measure(' ', size);
     for (const word of text.split(' ')) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (measure(candidate, size) <= maxWidth) { current = candidate; continue; }
+      const wordWidth = measure(word, size);
+      const candidateWidth = current ? currentWidth + spaceWidth + wordWidth : wordWidth;
+      if (candidateWidth <= maxWidth) {
+        current = current ? `${current} ${word}` : word;
+        currentWidth = candidateWidth;
+        continue;
+      }
       if (current) lines.push(current);
       current = '';
-      if (measure(word, size) <= maxWidth) current = word;
+      currentWidth = 0;
+      if (wordWidth <= maxWidth) { current = word; currentWidth = wordWidth; }
       else {
         const pieces = splitLongWord(word, size, maxWidth);
         lines.push(...pieces.slice(0, -1));
         current = pieces.at(-1) || '';
+        currentWidth = measure(current, size);
       }
     }
     if (current) lines.push(current);

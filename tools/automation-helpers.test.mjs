@@ -424,6 +424,9 @@ test('evening schedules after midnight belong to the shift start date', () => {
   assert.equal(occurrenceDateForSchedule({ report_type: 'checklist_summary', shift_type: 'Evening', send_time: '02:45:00' }, now, today), '2026-12-22');
   assert.equal(occurrenceDateForSchedule({ report_type: 'checklist_summary', shift_type: 'Morning', send_time: '15:45:00' }, now, today), today);
   assert.equal(occurrenceDateForSchedule({ report_type: 'employee_task_reminder', shift_type: 'Evening', send_time: '23:30:00' }, now, today), today);
+  // Both-shift manager summary after midnight closes the previous day.
+  assert.equal(occurrenceDateForSchedule({ report_type: 'manager_reports_summary', shift_type: null, send_time: '03:15:00' }, now, today), '2026-12-22');
+  assert.equal(occurrenceDateForSchedule({ report_type: 'manager_reports_summary', shift_type: null, send_time: '15:45:00' }, now, today), today);
 });
 
 test('missed report alert targets the ended shift and honors explicit shift scope', () => {

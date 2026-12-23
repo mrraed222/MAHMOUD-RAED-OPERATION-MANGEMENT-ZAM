@@ -380,7 +380,12 @@ export function occurrenceDateForSchedule(schedule, current, currentDate) {
       ? SCHEDULED_AUTOMATION_GRACE_MINUTES : 7,
   );
   const [hour] = String(schedule?.send_time ?? '').split(':').slice(0, 1).map(Number);
-  if (schedule?.shift_type === 'Evening' && Number.isInteger(hour) && hour < 5 && base === currentDate) {
+  // Post-midnight summaries/alerts close the previous operational day, even
+  // when they cover both shifts and carry no explicit Evening shift_type
+  // (e.g. the 03:15 manager summary must report yesterday, not today).
+  const closesPreviousDay = schedule?.shift_type === 'Evening'
+    || ['manager_reports_summary', 'checklist_summary', 'missed_report_alert'].includes(schedule?.report_type);
+  if (closesPreviousDay && Number.isInteger(hour) && hour < 5 && base === currentDate) {
     const date = new Date(`${currentDate}T00:00:00.000Z`);
     date.setUTCDate(date.getUTCDate() - 1);
     return date.toISOString().slice(0, 10);

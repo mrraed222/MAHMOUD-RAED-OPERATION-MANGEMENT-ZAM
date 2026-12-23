@@ -448,7 +448,7 @@ Deno.serve(async (req: Request) => {
         const shiftNames: Record<string, string> = { Morning: 'الوردية الصباحية', Evening: 'الوردية المسائية' }
         const percent = (done: number, total: number) => total ? `${Math.round(done * 100 / total)}%` : '—'
         const branchRows: any[] = []
-        const categoryRows: string[][] = []
+        const categoryTotals = new Map<string, { shift: string, category: string, done: number, total: number }>()
         const pendingRows: string[][] = []
         let grandDone = 0
         let grandTotal = 0
@@ -462,20 +462,26 @@ Deno.serve(async (req: Request) => {
             branchDone += done
             branchTotal += total
             for (const row of summary) {
-              categoryRows.push([b.name, shiftNames[shift], row.category, `${row.done} / ${row.total}`, percent(row.done, row.total)])
+              const key = `${shift}|${row.category}`
+              const entry = categoryTotals.get(key) || { shift: shiftNames[shift], category: row.category, done: 0, total: 0 }
+              entry.done += row.done
+              entry.total += row.total
+              categoryTotals.set(key, entry)
             }
             const pending = buildPendingBranchShiftTasks(allTemplates, logsForScheduledWork, {
               branchId: b.id, shiftType: shift, date: scheduleDate,
             })
-            for (const row of pending.slice(0, 20)) {
+            for (const row of pending.slice(0, 4)) {
               pendingRows.push([b.name, shiftNames[shift], row.task.category || 'غير مصنف', row.task.task_title])
             }
-            if (pending.length > 20) pendingRows.push([b.name, shiftNames[shift], '—', `و${pending.length - 20} مهمة متبقية أخرى`])
+            if (pending.length > 4) pendingRows.push([b.name, shiftNames[shift], '—', `و${pending.length - 4} مهمة متبقية أخرى`])
           }
           grandDone += branchDone
           grandTotal += branchTotal
           branchRows.push({ branch: b, done: branchDone, total: branchTotal })
         }
+        const categoryRows = [...categoryTotals.values()].map((row: any) =>
+          ['كل الفروع', row.shift, row.category, `${row.done} / ${row.total}`, percent(row.done, row.total)])
         const overallPercent = percent(grandDone, grandTotal)
         let body = sectionTitle(`ملخص تنفيذ التشيك ليست - ${scheduleDate}`)
         body += emailKpiGrid([
