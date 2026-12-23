@@ -449,7 +449,7 @@ Deno.serve(async (req: Request) => {
         const percent = (done: number, total: number) => total ? `${Math.round(done * 100 / total)}%` : '—'
         const branchRows: any[] = []
         const categoryTotals = new Map<string, { shift: string, category: string, done: number, total: number }>()
-        const pendingRows: string[][] = []
+        const branchShiftRows: string[][] = []
         let grandDone = 0
         let grandTotal = 0
         for (const b of scopeBranches) {
@@ -468,13 +468,7 @@ Deno.serve(async (req: Request) => {
               entry.total += row.total
               categoryTotals.set(key, entry)
             }
-            const pending = buildPendingBranchShiftTasks(allTemplates, logsForScheduledWork, {
-              branchId: b.id, shiftType: shift, date: scheduleDate,
-            })
-            for (const row of pending.slice(0, 4)) {
-              pendingRows.push([b.name, shiftNames[shift], row.task.category || 'غير مصنف', row.task.task_title])
-            }
-            if (pending.length > 4) pendingRows.push([b.name, shiftNames[shift], '—', `و${pending.length - 4} مهمة متبقية أخرى`])
+            branchShiftRows.push([b.name, shiftNames[shift], `${done} / ${total}`, percent(done, total)])
           }
           grandDone += branchDone
           grandTotal += branchTotal
@@ -486,39 +480,35 @@ Deno.serve(async (req: Request) => {
         let body = sectionTitle(`ملخص تنفيذ التشيك ليست - ${scheduleDate}`)
         body += emailKpiGrid([
           emailKpiCell('نسبة التنفيذ العامة', overallPercent, `${grandDone} من ${grandTotal} مهمة`, grandTotal && grandDone === grandTotal ? '#257443' : '#a2241b'),
-          emailKpiCell('مهام متبقية', grandTotal - grandDone, 'في كل الفروع ضمن النطاق', '#a2241b'),
+          emailKpiCell('غير منفذة (عدد فقط)', grandTotal - grandDone, 'في كل الفروع ضمن النطاق', '#a2241b'),
           emailKpiCell('الفروع ضمن النطاق', scopeBranches.length, shifts.map((shift: string) => shiftNames[shift]).join(' + ')),
           emailKpiCell('التاريخ', scheduleDate, 'بتوقيت الرياض'),
         ])
-        body += sectionTitle('تنفيذ كل فرع')
-        body += listBlock(branchRows.map((row: any) =>
-          `${escapeHtml(row.branch.name)}: <b>${percent(row.done, row.total)}</b> (${row.done} / ${row.total})`))
+        body += sectionTitle('تنفيذ كل فرع ووردية')
+        body += listBlock(branchShiftRows.map((row: string[]) =>
+          `${escapeHtml(row[0])} · ${escapeHtml(row[1])}: <b>${escapeHtml(row[3])}</b> (${escapeHtml(row[2])})`))
         body += sectionTitle('التنفيذ بالفئات')
         body += listBlock(categoryRows.map((row: string[]) =>
           `${escapeHtml(row[0])} · ${escapeHtml(row[1])} · ${escapeHtml(row[2])}: <b>${escapeHtml(row[4])}</b> (${escapeHtml(row[3])})`))
-        body += sectionTitle('المهام المتبقية')
-        body += pendingRows.length
-          ? listBlock(pendingRows.map((row: string[]) => `${escapeHtml(row[0])} · ${escapeHtml(row[1])} · ${escapeHtml(row[3])}`))
-          : '<div style="color:#257443;font-size:13px;">كل المهام منفذة.</div>'
-        body += '<p style="margin:14px 0 0;color:#6a5d52;font-size:12px;">التفاصيل الكاملة في ملف PDF المرفق.</p>'
+        body += '<p style="margin:14px 0 0;color:#6a5d52;font-size:12px;">ملخص تنفيذ فقط، والداشبورد الكامل في ملف PDF المرفق.</p>'
         const attachments = await summaryPdfAttachment(`zam-checklist-summary-${scheduleDate}.pdf`, {
           title: 'ملخص تنفيذ التشيك ليست',
           subtitle: `${scheduleDate} · ${shifts.map((shift: string) => shiftNames[shift]).join(' + ')}`,
           kpis: [
             { label: 'نسبة التنفيذ العامة', value: overallPercent, detail: `${grandDone} من ${grandTotal} مهمة`, alert: grandTotal > 0 && grandDone < grandTotal },
-            { label: 'مهام متبقية', value: String(grandTotal - grandDone), detail: 'في كل الفروع ضمن النطاق', alert: grandTotal - grandDone > 0 },
+            { label: 'غير منفذة (عدد فقط)', value: String(grandTotal - grandDone), detail: 'في كل الفروع ضمن النطاق', alert: grandTotal - grandDone > 0 },
             { label: 'الفروع ضمن النطاق', value: String(scopeBranches.length), detail: shifts.map((shift: string) => shiftNames[shift]).join(' + ') },
           ],
           tables: [
             {
-              title: 'تنفيذ كل فرع',
+              title: 'تنفيذ كل فرع ووردية',
               columns: [
-                { title: 'الفرع', weight: 2 },
+                { title: 'الفرع', weight: 1.8 },
+                { title: 'الوردية', weight: 1.2 },
                 { title: 'المنفذ / الإجمالي', weight: 1.2, align: 'center' },
                 { title: 'النسبة', weight: 0.8, align: 'center' },
-                { title: 'المتبقي', weight: 0.8, align: 'center' },
               ],
-              rows: branchRows.map((row: any) => [row.branch.name, `${row.done} / ${row.total}`, percent(row.done, row.total), String(row.total - row.done)]),
+              rows: branchShiftRows,
               emptyMessage: 'لا توجد فروع ضمن النطاق.',
             },
             {
@@ -532,17 +522,6 @@ Deno.serve(async (req: Request) => {
               ],
               rows: categoryRows,
               emptyMessage: 'لا توجد مهام مجدولة.',
-            },
-            {
-              title: 'المهام المتبقية',
-              columns: [
-                { title: 'الفرع', weight: 1.3 },
-                { title: 'الوردية', weight: 1.1 },
-                { title: 'الفئة', weight: 1.1 },
-                { title: 'المهمة', weight: 2.5 },
-              ],
-              rows: pendingRows,
-              emptyMessage: 'كل المهام منفذة.',
             },
           ],
         })
