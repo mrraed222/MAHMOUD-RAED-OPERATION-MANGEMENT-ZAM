@@ -386,7 +386,7 @@ export function occurrenceDateForSchedule(schedule, current, currentDate) {
   const closesPreviousDay = schedule?.shift_type === 'Evening'
     || ['manager_reports_summary', 'checklist_summary', 'missed_report_alert'].includes(schedule?.report_type);
   // The 07:00 management report covers all of yesterday's shifts.
-  const morningCloseHour = schedule?.report_type === 'manager_reports_summary' ? 12 : 5;
+  const morningCloseHour = schedule?.report_type === 'manager_reports_summary' ? 24 : 5;
   if (closesPreviousDay && Number.isInteger(hour) && hour < morningCloseHour && base === currentDate) {
     const date = new Date(`${currentDate}T00:00:00.000Z`);
     date.setUTCDate(date.getUTCDate() - 1);

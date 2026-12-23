@@ -187,7 +187,7 @@ function alertTaskCard(title: string, metadata: string, note = '') {
   </table>`
 }
 
-function branchPerformanceCard(branch: any, stats: any, wasteCount: number, issueCount: number) {
+function branchPerformanceCard(branch: any, stats: any, wasteCount: number, issueCount: number, supervisors: Record<string, string> = {}) {
   const shiftNames: Record<string, string> = { Morning: 'الصباحية', Evening: 'المسائية' }
   const shiftTitles: Record<string, string> = {
     Morning: 'ملخص الوردية الصباحية',
@@ -216,7 +216,7 @@ function branchPerformanceCard(branch: any, stats: any, wasteCount: number, issu
     const duplicateDetail = report?.duplicateReportCount
       ? `استُبعد ${report.duplicateReportCount} تقرير مكرر؛ اعتُمد الأحدث`
       : (submitted ? 'حالة التقرير المسلّم' : 'بانتظار التقرير')
-    return `${sectionTitle(shiftTitles[shiftType] || `ملخص الوردية ${shiftNames[shiftType] || shiftType}`)}${emailKpiGrid([
+    return `${sectionTitle(`${shiftTitles[shiftType] || `ملخص الوردية ${shiftNames[shiftType] || shiftType}`} · المشرف: ${supervisors[shiftType] || 'بدون مشرف مسجل'}`)}${emailKpiGrid([
       emailKpiCell('حالة تسليم التقرير', submitted ? 'تم الاستلام' : 'لم يتم', duplicateDetail, submitted ? '#257443' : '#a2241b'),
       emailKpiCell('مبيعات الوردية', salesValue, salesDetail, '#257443'),
       emailKpiCell('منفذ / إجمالي المهام', taskValue, checklist?.total ? 'مهام هذه الوردية' : 'لا توجد مهام مجدولة', '#33210d'),
@@ -342,6 +342,11 @@ Deno.serve(async (req: Request) => {
       sbGet('branches', 'id,name,lifecycle_status'),
     ])
     const staffProfiles = allProfiles.filter((p: any) => p.email)
+    const supervisorName = (branchId: string, shift: string) => {
+      const match = allProfiles.find((p: any) => p.role === 'Supervisor' && p.branch_id === branchId
+        && (p.shift_type === shift || p.shift_type === 'Both' || !p.shift_type))
+      return match?.full_name || 'بدون مشرف مسجل'
+    }
     const branchById = new Map(branches.map((branch: any) => [branch.id, branch]))
     const isBranchActive = (branchId: string | null) => isBranchOperational(branchById.get(branchId), today)
 
@@ -468,7 +473,7 @@ Deno.serve(async (req: Request) => {
               entry.total += row.total
               categoryTotals.set(key, entry)
             }
-            branchShiftRows.push([b.name, shiftNames[shift], `${done} / ${total}`, percent(done, total)])
+            branchShiftRows.push([b.name, shiftNames[shift], supervisorName(b.id, shift), `${done} / ${total}`, percent(done, total)])
           }
           grandDone += branchDone
           grandTotal += branchTotal
@@ -489,7 +494,7 @@ Deno.serve(async (req: Request) => {
         ])
         body += sectionTitle('تنفيذ كل فرع ووردية')
         body += listBlock(branchShiftRows.map((row: string[]) =>
-          `${escapeHtml(row[0])} · ${escapeHtml(row[1])}: <b>${escapeHtml(row[3])}</b> (${escapeHtml(row[2])})`))
+          `${escapeHtml(row[0])} · ${escapeHtml(row[1])} · المشرف: ${escapeHtml(row[2])}: <b>${escapeHtml(row[4])}</b> (${escapeHtml(row[3])})`))
         body += sectionTitle('التنفيذ بالفئات')
         body += listBlock(categoryRows.map((row: string[]) =>
           `${escapeHtml(row[0])} · ${escapeHtml(row[1])} · ${escapeHtml(row[2])}: <b>${escapeHtml(row[4])}</b> (${escapeHtml(row[3])})`))
@@ -511,10 +516,11 @@ Deno.serve(async (req: Request) => {
             {
               title: 'تنفيذ كل فرع ووردية',
               columns: [
-                { title: 'الفرع', weight: 1.8 },
-                { title: 'الوردية', weight: 1.2 },
-                { title: 'المنفذ / الإجمالي', weight: 1.2, align: 'center' },
-                { title: 'النسبة', weight: 0.8, align: 'center' },
+                { title: 'الفرع', weight: 1.5 },
+                { title: 'الوردية', weight: 1.1 },
+                { title: 'المشرف المسؤول', weight: 1.4 },
+                { title: 'المنفذ / الإجمالي', weight: 1.1, align: 'center' },
+                { title: 'النسبة', weight: 0.7, align: 'center' },
               ],
               rows: branchShiftRows,
               emptyMessage: 'لا توجد فروع ضمن النطاق.',
@@ -597,6 +603,7 @@ Deno.serve(async (req: Request) => {
         body += sectionTitle('مؤشرات كل فرع')
         body += branchPerformance.map((row: any) => branchPerformanceCard(
           row.branch, row.stats, wasteByBranch.get(row.branch.id) || 0, issuesByBranch.get(row.branch.id) || 0,
+          { Morning: supervisorName(row.branch.id, 'Morning'), Evening: supervisorName(row.branch.id, 'Evening') },
         )).join('')
         const managerAttachments = await summaryPdfAttachment(`zam-branch-performance-${scheduleDate}.pdf`, {
           title: 'ملخص أداء الفروع وتسليم التقارير',
@@ -622,8 +629,8 @@ Deno.serve(async (req: Request) => {
               const byShift = new Map(row.stats.reportShifts.map((item: any) => [item.shiftType, item]))
               return [
                 row.branch.name,
-                byShift.get('Morning')?.submitted ? 'تم الاستلام' : 'لم يتم',
-                byShift.get('Evening')?.submitted ? 'تم الاستلام' : 'لم يتم',
+                `${byShift.get('Morning')?.submitted ? 'تم الاستلام' : 'لم يتم'} · ${supervisorName(row.branch.id, 'Morning')}`,
+                `${byShift.get('Evening')?.submitted ? 'تم الاستلام' : 'لم يتم'} · ${supervisorName(row.branch.id, 'Evening')}`,
                 row.stats.checklist.total ? `${row.stats.checklist.done} / ${row.stats.checklist.total}` : 'لا توجد مهام',
                 row.stats.salesReportCount ? formatRiyal(row.stats.sales) : 'غير متوفر',
               ]
