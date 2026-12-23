@@ -59,7 +59,7 @@ test('Supervisor sees the supervisor task destination, while scoped read pages r
   }
   assert.equal(base.has('my-checklist'), false, 'employee-only daily checklist must not be substituted for Supervisor tasks');
   assert.equal(base.has('reports-log'), false, 'daily report history stays hidden without its supervisor scope');
-  assert.equal(base.has('checklist-logs'), false, 'checklist history stays hidden without its supervisor scope');
+  assert.ok(base.has('checklist-logs'), 'checklist history is open to every Supervisor by default');
 
   const scoped = navKeys('Supervisor', {}, {
     can_view_daily_reports: true,
@@ -70,14 +70,14 @@ test('Supervisor sees the supervisor task destination, while scoped read pages r
 
   const genericPermissionsOnly = navKeys('Supervisor', { can_view_all_reports: true });
   assert.equal(genericPermissionsOnly.has('reports-log'), false, 'generic admin permissions must not bypass the dedicated Supervisor read scope');
-  assert.equal(genericPermissionsOnly.has('checklist-logs'), false, 'generic admin permissions must not bypass the dedicated Supervisor read scope');
+  assert.ok(genericPermissionsOnly.has('checklist-logs'));
 
   for (const key of ['dashboard', 'branches', 'manage-templates', 'reports-monitor', 'analytics', 'automation-settings', 'permissions']) {
     assert.equal(base.has(key), false, `ungranted navigation item ${key} must remain hidden`);
   }
   assert.match(shared, /supervisorReportScope = await ZamAPI\.getSupervisorReportScope\(sessionProfile\.id\)/);
   assert.match(shared, /supervisorScopePerm: 'can_view_daily_reports'/);
-  assert.match(shared, /supervisorScopePerm: 'can_view_checklist_logs'/);
+  assert.doesNotMatch(shared, /supervisorScopePerm: 'can_view_checklist_logs'/);
 });
 
 test('the Supervisor task link has a clear label without broadening the employee task page', () => {

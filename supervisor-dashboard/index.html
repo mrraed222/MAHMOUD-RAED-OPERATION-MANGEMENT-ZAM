@@ -623,7 +623,7 @@ function renderRestroomHourlyPanel(now, branchId) {
     const panel = document.getElementById('restroom-hourly-panel');
     const task = cache.templates.find(item => String(item.id) === String(cache.restroomConfig?.template_id));
     if (!cache.restroomConfig || !task || !ZamBranchLifecycle.isOperational(cache.branchHours, now) ||
-        ['زام الحي', 'زام البرج'].includes(cache.branchName)) {
+        ['زام الحي', 'زام البرج'].includes(cache.branchName) || (cache.branchName === 'تجربة زام' && currentShift === 'Morning')) {
         panel.classList.add('hidden');
         return;
     }

@@ -533,7 +533,7 @@ async function loadMyChecklist() {
         categoryLabel.textContent = `${myCategories.length ? `مهام الفئات: ${myCategories.join(' و ')}` : 'مهامك المسندة'}${myAssignedTemplateIds.length ? ' · وتشمل مهامًا فردية' : ''} — ${currentShift === 'Morning' ? 'الوردية الصباحية' : 'الوردية المسائية'}`;
         restroomTaskConfig = config?.is_active ? config : null;
         const allowRestroomForBranch = restroomBranchOperational &&
-            !['زام الحي', 'زام البرج'].includes(currentUser.branches?.name);
+            !['زام الحي', 'زام البرج'].includes(currentUser.branches?.name) && !(currentUser.branches?.name === 'تجربة زام' && currentShift === 'Morning');
         const allTemplates = allTemplatesRaw.filter(task => !ZamRestroomHourly.isRestroomHourlyTask(task) ||
             (restroomTaskConfig && allowRestroomForBranch && String(task.id) === String(restroomTaskConfig.template_id)));
         const now = new Date();
