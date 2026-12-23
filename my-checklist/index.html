@@ -240,6 +240,11 @@ body.zam-page > header .shift-btn:not(.bg-primary) { background: #f5faf6; }
     </div>
   </section>
 
+  <section id="team-evaluation-banner" class="hidden" aria-label="تقييم فريق العمل" style="margin-bottom:16px;padding:16px 20px;border-radius:16px;background:linear-gradient(135deg,#173f35,#0b6e4f);color:#fff;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+    <div><strong style="font-size:17px">تقييم فريق العمل</strong><div style="opacity:.9;font-size:13px;margin-top:2px">فترة التقييم الشهري من 25 إلى 30</div></div>
+    <a href="https://mrraed222.github.io/zam/" target="_blank" rel="noopener" style="background:#fff;color:#0b6e4f;font-weight:800;padding:10px 18px;border-radius:10px;text-decoration:none">اضغط لتقييم فريقك</a>
+  </section>
+
   <section class="overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest card-shadow" aria-labelledby="task-list-heading">
     <div class="border-b border-outline-variant px-md py-sm sm:px-lg">
       <h2 id="task-list-heading" class="font-bold text-body-lg text-on-surface">المهام المتاحة</h2>
@@ -271,7 +276,14 @@ const ROLE_CATEGORY = { Barista: 'البار', Waiter: 'الصالة', Kitchen: 
 const isSupervisorLike = ['Owner', 'Admin', 'Supervisor'].includes(currentUser.role);
 const myCategory = ROLE_CATEGORY[currentUser.role] || null;
 
-const myCategories = myCategory ? [myCategory] : []; // تُستبدل بالفئات الفعلية من employee_task_categories بعد التحميل
+const myCategories = myCategory ? [myCategory] : [];
+(function showTeamEvaluationBanner() {
+  const day = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', day: 'numeric' }).format(new Date()));
+  if (currentUser.role === 'Supervisor' && day >= 25 && day <= 30) {
+    const banner = document.getElementById('team-evaluation-banner');
+    banner.classList.remove('hidden'); banner.style.display='flex';
+  }
+})(); // تُستبدل بالفئات الفعلية من employee_task_categories بعد التحميل
 
 let currentBranchHours = currentUser.branches || {};
 const defaultShiftByRiyadhTime = (date = new Date()) =>
