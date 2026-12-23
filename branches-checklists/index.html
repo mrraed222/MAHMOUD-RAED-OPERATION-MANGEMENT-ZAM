@@ -211,6 +211,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     </select>
     <label for="branch-opening-date-input" class="text-body-sm text-on-surface-variant">تاريخ الافتتاح المخطط (اختياري)</label>
     <input id="branch-opening-date-input" type="date" class="w-full border border-outline-variant rounded-lg p-sm mt-xs mb-sm"/>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div><label for="branch-opening-time-input" class="text-body-sm text-on-surface-variant">وقت فتح الفرع</label>
+      <input id="branch-opening-time-input" type="time" value="05:30" class="w-full border border-outline-variant rounded-lg p-sm mt-xs mb-sm"/></div>
+      <div><label for="branch-closing-time-input" class="text-body-sm text-on-surface-variant">وقت إقفال الفرع</label>
+      <input id="branch-closing-time-input" type="time" value="02:30" class="w-full border border-outline-variant rounded-lg p-sm mt-xs mb-sm"/></div>
+    </div>
+    <p class="field-help">مواعيد الفتح والإقفال تحدد نافذة الشفتين وملاحظات الفريق والملخصات مباشرة في الإنتاج.</p>
     <p class="field-help">هذا تاريخ تخطيطي وليس تأكيدًا لافتتاح فعلي؛ التاريخ لا يفعّل الفرع تشغيليًا، ويلزم تأكيد المالك للافتتاح.</p>
     <div class="branch-modal-actions">
       <button id="cancel-branch-modal" class="px-md py-sm rounded-lg text-on-surface-variant">إلغاء</button>
@@ -233,7 +240,7 @@ function openBranchModal(branch = null) {
     $('branch-modal-title').textContent = branch ? 'تعديل بيانات الفرع' : 'إضافة فرع إلى الدليل';
     $('branch-name-input').value = branch?.name || ''; $('branch-location-input').value = branch?.location || '';
     $('branch-lifecycle-input').value = branch?.lifecycle_status || (branch ? '' : 'planned');
-    $('branch-opening-date-input').value = branch?.planned_opening_date || ''; $('branch-name-error').textContent = '';
+    $('branch-opening-date-input').value = branch?.planned_opening_date || ''; $('branch-opening-time-input').value = (branch?.opening_time || '05:30').slice(0,5); $('branch-closing-time-input').value = (branch?.closing_time || '02:30').slice(0,5); $('branch-name-error').textContent = '';
     $('branch-name-input').removeAttribute('aria-invalid'); $('branch-modal').classList.remove('hidden'); $('branch-modal').classList.add('flex');
     $('branch-modal').setAttribute('aria-hidden', 'false'); branchModalCleanup=window.zamEnableModalFocus($('branch-modal').querySelector('[role=dialog]'),branchModalTrigger); $('branch-name-input').focus();
 }
@@ -250,7 +257,7 @@ $('save-branch-btn').addEventListener('click', async () => {
     const lifecycleStatus = $('branch-lifecycle-input').value || null, openingDate = $('branch-opening-date-input').value || null, location = $('branch-location-input').value.trim() || null;
     const button = $('save-branch-btn'); button.disabled = true; button.textContent = 'جارٍ الحفظ…';
     try {
-        const payload = { name, location, lifecycle_status: lifecycleStatus, planned_opening_date: openingDate };
+        const payload = { name, location, lifecycle_status: lifecycleStatus, planned_opening_date: openingDate, opening_time: $('branch-opening-time-input').value || '05:30', closing_time: $('branch-closing-time-input').value || '02:30' };
         const result = editingBranchId ? await zamClient.from('branches').update(payload).eq('id', editingBranchId) : await zamClient.from('branches').insert([{ ...payload, lifecycle_status: lifecycleStatus || 'planned' }]);
         if (result.error) throw result.error;
         closeBranchModal(); announceBranch(editingBranchId ? 'تم تحديث بيانات الفرع.' : 'تمت إضافة الفرع إلى الدليل.', 'success'); await loadBranches();
@@ -282,7 +289,7 @@ function renderBranches() {
         const active = ZamBranchLifecycle.isOperational(b), lifecycleLabel = ZamBranchLifecycle.label(b);
         const unclassified = b.lifecycle_status == null || b.lifecycle_status === '';
         const lifecycleStyle = unclassified ? 'bg-surface-container text-on-surface-variant' : active ? 'bg-tertiary-container text-on-tertiary' : 'bg-secondary-container text-on-secondary-container';
-        return `<article><div class="flex items-start justify-between gap-3"><div class="flex items-start gap-sm min-w-0"><div class="w-10 h-10 rounded-lg bg-primary-container flex items-center justify-center text-on-primary-container shrink-0"><span class="material-symbols-outlined" aria-hidden="true">storefront</span></div><div class="min-w-0"><h3 class="branch-name">${escapeBranchText(b.name)}</h3><p class="text-body-sm text-on-surface-variant">${escapeBranchText(b.location || 'الموقع غير محدد')}</p><p class="text-body-sm text-on-surface-variant">${staffCount} موظف نشط</p><span class="inline-block mt-2 rounded-full px-2 py-1 text-body-sm ${lifecycleStyle}">${escapeBranchText(lifecycleLabel)}${unclassified ? ' · ضمن السلوك التشغيلي الحالي' : ''}</span>${b.lifecycle_status === 'planned' && b.planned_opening_date ? `<p class="text-body-sm text-on-surface-variant mt-2">تاريخ افتتاح مخطط: <time dir="ltr">${escapeBranchText(b.planned_opening_date)}</time> — ليس تأكيدًا لافتتاح فعلي.</p>` : ''}</div></div><div class="branches-actions flex gap-xs shrink-0"><button type="button" class="edit-branch-btn p-1" data-id="${escapeBranchText(b.id)}" aria-label="تعديل ${escapeBranchText(b.name)}"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button><button type="button" class="delete-branch-btn p-1 text-error" data-id="${escapeBranchText(b.id)}" aria-label="حذف ${escapeBranchText(b.name)}"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button></div></div></article>`;
+        return `<article><div class="flex items-start justify-between gap-3"><div class="flex items-start gap-sm min-w-0"><div class="w-10 h-10 rounded-lg bg-primary-container flex items-center justify-center text-on-primary-container shrink-0"><span class="material-symbols-outlined" aria-hidden="true">storefront</span></div><div class="min-w-0"><h3 class="branch-name">${escapeBranchText(b.name)}</h3><p class="text-body-sm text-on-surface-variant">${escapeBranchText(b.location || 'الموقع غير محدد')}</p><p class="text-body-sm text-on-surface-variant">${staffCount} موظف نشط</p><p class="text-body-sm text-on-surface-variant">الفتح <span dir="ltr">${escapeBranchText((b.opening_time||'05:30').slice(0,5))}</span> · الإقفال <span dir="ltr">${escapeBranchText((b.closing_time||'02:30').slice(0,5))}</span></p><span class="inline-block mt-2 rounded-full px-2 py-1 text-body-sm ${lifecycleStyle}">${escapeBranchText(lifecycleLabel)}${unclassified ? ' · ضمن السلوك التشغيلي الحالي' : ''}</span>${b.lifecycle_status === 'planned' && b.planned_opening_date ? `<p class="text-body-sm text-on-surface-variant mt-2">تاريخ افتتاح مخطط: <time dir="ltr">${escapeBranchText(b.planned_opening_date)}</time> — ليس تأكيدًا لافتتاح فعلي.</p>` : ''}</div></div><div class="branches-actions flex gap-xs shrink-0"><button type="button" class="edit-branch-btn p-1" data-id="${escapeBranchText(b.id)}" aria-label="تعديل ${escapeBranchText(b.name)}"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button><button type="button" class="delete-branch-btn p-1 text-error" data-id="${escapeBranchText(b.id)}" aria-label="حذف ${escapeBranchText(b.name)}"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button></div></div></article>`;
     }).join('');
     container.setAttribute('aria-busy','false');
     container.querySelectorAll('.edit-branch-btn').forEach(btn => btn.addEventListener('click', () => openBranchModal(branchesById.get(String(btn.dataset.id)))));
