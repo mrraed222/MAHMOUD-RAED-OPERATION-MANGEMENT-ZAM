@@ -255,7 +255,7 @@ async function loadDashboard() {
             ? '<span>تعذر حساب الإنجاز</span>'
             : pct === null
                 ? '<span>لا توجد مهام مستحقة</span>'
-                : `<span><b dir="ltr">${progress.done}/${progress.total}</b> تم تنفيذها من خطة اليوم</span>`;
+                : `<span>مهام الفرع بالكامل <b dir="ltr">${progress.nonHourlyDone}/${progress.nonHourlyTotal}</b> · مهام تنظيف المرافق <b dir="ltr">${progress.done-progress.nonHourlyDone}/${progress.total-progress.nonHourlyTotal}</b></span>`;
         const categoryDetails = Object.entries(progress.byCategory || {})
             .sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0], 'ar'))
             .map(([category, counts]) => `<span>${dashboardEscape(category)} <b dir="ltr">${counts.done}/${counts.total}</b></span>`)
@@ -277,7 +277,7 @@ async function loadDashboard() {
                 <span>${progressDetails}</span>
                 <span>${todayReportsRes.error ? 'مبيعات غير متاحة' : salesForBranch.toLocaleString('ar-EG') + ' ر.س اليوم'}</span>
             </div>
-            ${categoryDetails ? `<div class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-on-surface-variant" aria-label="إنجاز خطة اليوم حسب الفئة">${categoryDetails}</div>` : ''}
+            
         </a>`;
         return { branch, pct, html };
     });

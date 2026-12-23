@@ -205,15 +205,24 @@ export async function buildDailyReportPdf({
 
   function drawSalesCards() {
     const gap = 8;
-    const width = (CONTENT_WIDTH - gap * 2) / 3;
+    const width = (CONTENT_WIDTH - gap) / 2;
     const height = 61;
     const rightX = MARGIN + (width + gap) * 2;
     const middleX = MARGIN + width + gap;
     const top = y;
     const cards = [
-      { x: rightX, label: 'إجمالي المبيعات', value: `${amount(report.total_sales)} ر.س` },
-      { x: middleX, label: 'عدد الفواتير / الطلبات', value: amount(report.orders_count) },
-      { x: MARGIN, label: 'متوسط الفاتورة', value: `${amount(report.avg_ticket)} ر.س` },
+      {
+        x: MARGIN + width + gap,
+        title: 'مهام الفرع بالكامل',
+        primary: `${amount(checklistSummary.nonHourly.completed)} من ${amount(checklistSummary.nonHourly.scheduled)} منفذة`,
+        secondary: `غير منفذة: ${amount(checklistSummary.nonHourly.incomplete)}`,
+      },
+      {
+        x: MARGIN,
+        title: 'مهام تنظيف المرافق',
+        primary: `منفذة: ${amount(checklistSummary.hourly.completed)}`,
+        secondary: `غير منفذة: ${amount(checklistSummary.hourly.notPerformed)}`,
+      },
     ];
     for (const card of cards) {
       roundedBox(card.x, top, width, height, COLORS.greenLight, COLORS.greenBorder, 8);
@@ -420,7 +429,7 @@ export async function buildDailyReportPdf({
     const totalCompleted = checklistSummary.totalCompleted
       ?? (checklistSummary.nonHourly.completed + checklistSummary.hourly.completed);
     const gap = 8;
-    const width = (CONTENT_WIDTH - gap * 2) / 3;
+    const width = (CONTENT_WIDTH - gap) / 2;
     const height = 73;
     const top = y;
     const cards = [
