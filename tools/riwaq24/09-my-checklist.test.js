@@ -35,7 +35,7 @@ test('employee task cards show owner-authored instructions safely and use availa
   assert.match(source, /const instructions = String\(task\?\.instructions \|\| ''\)\.trim\(\)/);
   assert.match(source, /renderTaskInstructions\(task\)/);
   assert.match(source, /const instructionMarkup = renderTaskInstructions\(t\)/);
-  assert.match(source, /task-instructions[^\n]*checklistEsc\(instructions\)/);
+  assert.match(source, /checklistEsc\(instructions\)\.replace/); assert.match(source, /task-instructions[^\n]*\$\{linked\}/);
   assert.match(source, /task-instructions \{ white-space:pre-wrap; overflow-wrap:anywhere/);
   assert.match(source, /body\.zam-page main > div \{ width:100%; max-width:none/);
 });

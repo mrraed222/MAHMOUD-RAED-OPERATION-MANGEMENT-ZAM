@@ -698,7 +698,9 @@ async function loadMyChecklist() {
         };
         function renderTaskInstructions(task) {
             const instructions = String(task?.instructions || '').trim();
-            return instructions ? `<p class="task-instructions mt-xs text-body-sm text-on-surface-variant">${checklistEsc(instructions)}</p>` : '';
+            if (!instructions) return '';
+            const linked = checklistEsc(instructions).replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener" style="color:var(--primary,#0b6e4f);font-weight:700;text-decoration:underline">$1</a>');
+            return `<p class="task-instructions mt-xs text-body-sm text-on-surface-variant">${linked}</p>`;
         }
 
         function renderRestroomParent(task) {
