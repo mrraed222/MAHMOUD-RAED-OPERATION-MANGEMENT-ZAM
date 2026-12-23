@@ -799,6 +799,12 @@ function renderChecklist(templates, logsByTemplate) {
                 </div>` : eligibilityNotice}
             </div>`;
         }
+        if (activeSubTab === 'my-tasks' && /تقرير الشفت|إرسال التقرير/.test(item.task_title || '')) {
+            const cleanInstructions = String(item.instructions || '').replace(/\[[^\]]*\]\([^)]*\)/g, '').trim();
+            return `<a href="../daily-report/index.html" class="flex w-full items-center justify-between gap-md rounded-xl bg-primary p-md text-on-primary shadow-sm transition hover:opacity-95" aria-label="إقفال تقرير الشفت والانتقال إلى صفحة التقرير">
+                <span class="flex items-center gap-md"><span class="material-symbols-outlined text-3xl">${completed ? 'check_circle' : 'summarize'}</span><span><span class="block font-body-lg font-bold">${completed ? 'تم إقفال تقرير الشفت' : 'إقفال تقرير الشفت'}</span>${cleanInstructions ? `<span class="block text-body-sm opacity-90">${escHtml(cleanInstructions)}</span>` : ''}</span></span>
+                <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></a>`;
+        }
         if (activeSubTab === 'my-tasks') {
             return `
             <div class="checklist-item rounded-xl border border-outline-variant p-md ${completed ? 'bg-tertiary-fixed/10' : 'bg-surface-container-lowest'}">
