@@ -205,24 +205,15 @@ export async function buildDailyReportPdf({
 
   function drawSalesCards() {
     const gap = 8;
-    const width = (CONTENT_WIDTH - gap) / 2;
+    const width = (CONTENT_WIDTH - gap * 2) / 3;
     const height = 61;
     const rightX = MARGIN + (width + gap) * 2;
     const middleX = MARGIN + width + gap;
     const top = y;
     const cards = [
-      {
-        x: MARGIN + width + gap,
-        title: 'مهام الفرع بالكامل',
-        primary: `${amount(checklistSummary.nonHourly.completed)} من ${amount(checklistSummary.nonHourly.scheduled)} منفذة`,
-        secondary: `غير منفذة: ${amount(checklistSummary.nonHourly.incomplete)}`,
-      },
-      {
-        x: MARGIN,
-        title: 'مهام تنظيف المرافق',
-        primary: `منفذة: ${amount(checklistSummary.hourly.completed)}`,
-        secondary: `غير منفذة: ${amount(checklistSummary.hourly.notPerformed)}`,
-      },
+      { x: rightX, label: 'إجمالي المبيعات', value: `${amount(report.total_sales)} ر.س` },
+      { x: middleX, label: 'عدد الفواتير / الطلبات', value: amount(report.orders_count) },
+      { x: MARGIN, label: 'متوسط الفاتورة', value: `${amount(report.avg_ticket)} ر.س` },
     ];
     for (const card of cards) {
       roundedBox(card.x, top, width, height, COLORS.greenLight, COLORS.greenBorder, 8);
@@ -434,20 +425,14 @@ export async function buildDailyReportPdf({
     const top = y;
     const cards = [
       {
-        x: MARGIN + (width + gap) * 2,
-        title: 'إجمالي المهام المنفذة في الوردية',
-        primary: amount(totalCompleted),
-        secondary: `غير منفذة: ${amount(checklistSummary.nonHourly.incomplete + checklistSummary.hourly.notPerformed)}`,
-      },
-      {
         x: MARGIN + width + gap,
-        title: 'المهام غير الساعية',
+        title: 'مهام الفرع بالكامل',
         primary: `${amount(checklistSummary.nonHourly.completed)} من ${amount(checklistSummary.nonHourly.scheduled)} منفذة`,
         secondary: `غير منفذة: ${amount(checklistSummary.nonHourly.incomplete)}`,
       },
       {
         x: MARGIN,
-        title: 'المهام الساعية المسجلة',
+        title: 'مهام تنظيف المرافق',
         primary: `منفذة: ${amount(checklistSummary.hourly.completed)}`,
         secondary: `غير منفذة: ${amount(checklistSummary.hourly.notPerformed)}`,
       },
