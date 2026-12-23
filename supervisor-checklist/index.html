@@ -1076,7 +1076,9 @@ function renderFridgePanel(panel, fridges, readings, log) {
 }
 
 async function loadChecklist() {
-    container.innerHTML = '<p class="p-md text-on-surface-variant text-body-sm">جارِ التحميل...</p>';
+    const savedScrollY = window.scrollY;
+    const openCategories = new Set([...container.querySelectorAll('details[open] summary')].map(el => el.textContent.trim()));
+    if (!container.querySelector('.task-checkbox')) container.innerHTML = '<p class="p-md text-on-surface-variant text-body-sm">جارِ التحميل...</p>';
     try {
         const { profile } = await ZamChecklistSave.getLiveProfile(zamClient, currentUser);
         syncLiveProfile(profile);
@@ -1135,6 +1137,8 @@ async function loadChecklist() {
             }
         });
         renderChecklist(templates, logsByTemplate);
+        container.querySelectorAll('details').forEach(d => { if (openCategories.has(d.querySelector('summary')?.textContent.trim())) d.open = true; });
+        window.scrollTo(0, savedScrollY);
         if (activeSubTab === 'my-tasks') initFridgePanels(logsByTemplate);
         await loadOpenReceivingTasks();
     } catch (err) {
@@ -1202,10 +1206,15 @@ async function loadRecentNotes() {
     if (!listEl) return;
     try {
         await ZamAPI.requireLiveAuth(currentUser);
+        if (!currentBranchHoursLoaded) await loadCurrentBranchHours();
+        const shiftWindow = ZamChecklistSchedule.getShiftWindow(currentShift, currentBranchHours, new Date());
         const { data: notes, error } = await zamClient
             .from('team_notes')
             .select('id, profile_id, branch_id, shift_type, note, created_at, profiles(full_name, avatar_url)')
             .eq('branch_id', currentUser.branch_id)
+            .eq('shift_type', currentShift)
+            .gte('created_at', shiftWindow.startAt.toISOString())
+            .lt('created_at', shiftWindow.endAt.toISOString())
             .order('created_at', { ascending: false })
             .limit(20);
         if (error) throw error;

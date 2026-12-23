@@ -158,6 +158,10 @@ body.zam-page main .checklist-results table thead th.checklist-task-type-header{
       <div class="checklist-section-intro"><h2 id="branch-shift-summary-heading">ملخص المهام الساعية حسب الفرع والوردية</h2></div>
       <div id="branch-shift-summary" class="checklist-counter-grid" aria-live="polite" aria-label="عدادات المهام الساعية ببطاقة واحدة لكل فرع تعرض الورديتين"><p class="hint">جارٍ تحميل العدادات…</p></div>
     </section>
+    <section class="checklist-summary mb-lg" aria-labelledby="team-notes-heading">
+      <div class="checklist-section-intro"><h2 id="team-notes-heading">ملاحظات الفريق العامة</h2></div>
+      <div id="team-notes-cards" class="grid gap-md sm:grid-cols-2 lg:grid-cols-3" aria-live="polite"><p class="hint">جارٍ تحميل الملاحظات…</p></div>
+    </section>
     <div id="table-view" class="max-h-[560px] overflow-auto bg-surface-container-lowest rounded-xl border border-outline-variant" role="region" tabindex="0" aria-label="جدول المهام المكتملة وملاحظات الفريق">
       <table class="w-full min-w-[1100px] text-body-sm text-right">
         <caption class="sr-only">تفاصيل المهام المكتملة وملاحظات الفريق كسجلات مستقلة غير منسوبة إلى مهمة</caption>
@@ -333,8 +337,9 @@ async function loadLogs() {
         const executionRows = [
             ...completedLogs.map(log => ({ kind: 'task', sortAt: log.created_at || log.execution_date || '', log })),
             ...hourlyCompletedLogs.map(log => ({ kind: 'hourly', sortAt: log.created_at || `${log.execution_date || ''}T${String(log.occurrence_hour ?? '').padStart(2, '0')}:00:00`, log })),
-            ...notes.map(note => ({ kind: 'team-note', sortAt: note.created_at || '', note })),
+            
         ].sort((a, b) => String(b.sortAt).localeCompare(String(a.sortAt)));
+        document.getElementById('team-notes-cards').innerHTML = notes.length ? notes.map(note => `<article style="background:#fff;border:1px solid #dce6dd;border-inline-start:4px solid #17664e;border-radius:14px;padding:16px"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>${escHtml(note.profiles?.full_name || '—')}</strong><span class="hint">${escHtml(riyadhDateTime(note.created_at))} · ${escHtml(shiftLabel(note.shift_type))}</span></div><p style="margin:10px 0 0;line-height:1.8;white-space:pre-wrap">${escHtml(note.note || '—')}</p><p class="hint" style="margin-top:8px">${escHtml(note.branches?.name || branchesCache.find(b => String(b.id) === String(note.branch_id))?.name || '—')}</p></article>`).join('') : '<p class="hint">لا توجد ملاحظات فريق مطابقة للفلاتر.</p>';
         const executionBody = document.getElementById('logs-table-tbody');
         const executionReadsFailed = ['logs', 'hourlyLogs', 'teamNotes'].some(source => failedReads.has(source));
         const visibleExecutionRows = executionRows.filter(entry => {
