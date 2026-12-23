@@ -210,7 +210,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 <img class="zam-brand-mark" src="../assets/logo/zam-logo.png" alt="شعار ZAM"/>
 <h2 class="brand-title font-headline-lg text-headline-lg font-black text-primary">ZAM Operations</h2>
 <div class="hidden lg:flex items-center gap-base">
-<span class="bg-secondary-container text-on-secondary-container px-base py-xs rounded text-label-bold" id="branch-badge">ZAM</span>
 <span class="text-on-surface-variant font-label-bold" id="branch-name-label">—</span>
 </div>
 </div>
@@ -1251,7 +1250,6 @@ document.getElementById('fab-quick-report')?.addEventListener('click', () => {
 try {
     document.getElementById('today-date-label').textContent = new Date().toLocaleDateString('ar-SA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: 'long', day: 'numeric' });
     document.getElementById('branch-sub-label').textContent = currentUser.branches?.name || 'فرعي';
-    document.getElementById('branch-badge').textContent = currentUser.branches?.name?.slice(0, 5) || 'ZAM';
     document.getElementById('branch-name-label').textContent = currentUser.branches?.name || 'بدون فرع حدد';
     // عرض الصورة الرمزية للمستخدم في الـ header
     const headerAvatar = document.getElementById('header-avatar');

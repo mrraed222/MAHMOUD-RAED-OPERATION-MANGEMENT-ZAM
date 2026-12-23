@@ -146,7 +146,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 :root{--zam-coffee:#17664e;--zam-coffee-light:#16392f;--zam-focus:#a75f36;--zam-surface:#fff}
 body.zam-page{background:#f3f6f3!important;color:#20312b!important;font-family:'IBM Plex Sans Arabic','Manrope','Tajawal',sans-serif}
 body.zam-page header{border-color:#e1e9e2!important}
-body.zam-page .report-header{right:280px;min-height:76px;height:auto;gap:14px}
+body.zam-page .report-header{right:280px;left:0;width:auto;min-height:76px;height:auto;gap:14px}
 body.zam-page .report-header .identity{color:#697871;font-size:13px;display:flex;gap:8px;flex-wrap:wrap}
 body.zam-page main{padding-top:108px!important;max-width:1600px}
 body.zam-page main .report-context,body.zam-page main .report-card{border-radius:16px;background:#fff}
@@ -180,7 +180,7 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
 <!-- Sidebar Navigation (Predicted Component) -->
 <div id="sidebar-slot"></div><script>(async()=>{document.getElementById('sidebar-slot').outerHTML=await renderZamSidebar('daily-report', currentUser.role);})();</script>
 <!-- Top AppBar (Predicted Component) -->
-<header class="report-header fixed top-0 left-0 mr-[280px] bg-surface shadow-sm z-40 flex justify-between items-center px-margin-desktop border-b border-outline-variant riwaq-page-header" aria-label="رأس تقرير الشفت">
+<header class="report-header fixed top-0 left-0 bg-surface shadow-sm z-40 flex justify-between items-center px-margin-desktop border-b border-outline-variant riwaq-page-header" aria-label="رأس تقرير الشفت">
 <div class="flex items-center gap-md">
 <img class="brand-mark zam-logo w-12 h-12 object-contain" src="../assets/logo/zam-logo.png" alt="شعار ZAM"/>
 <div><p class="text-xs font-bold text-on-surface-variant">ZAM Coffee Operations</p>
