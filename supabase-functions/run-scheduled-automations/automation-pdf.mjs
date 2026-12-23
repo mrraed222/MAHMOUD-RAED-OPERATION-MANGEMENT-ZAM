@@ -28,7 +28,7 @@ function cleanText(value) {
     .trim();
 }
 
-export async function buildAutomationSummaryPdf({ jsPDF, fontBase64, logoDataUri, title, subtitle, kpis = [], tables = [] }) {
+export async function buildAutomationSummaryPdf({ jsPDF, fontBase64, logoDataUri, title, subtitle, kpis = [], tables = [], charts = [] }) {
   const doc = new jsPDF({ unit: 'pt', format: [PAGE_WIDTH, PAGE_HEIGHT], compress: true, putOnlyUsedFonts: false });
   doc.addFileToVFS(FONT_FILE, fontBase64);
   doc.addFont(FONT_FILE, FONT_NAME, 'normal');
@@ -282,12 +282,45 @@ export async function buildAutomationSummaryPdf({ jsPDF, fontBase64, logoDataUri
     y += 6;
   }
 
+  function drawChart(chart) {
+    addSection(cleanText(chart.title));
+    const bars = [...(chart.bars || [])].sort((a, b) => b.percent - a.percent);
+    if (!bars.length) {
+      ensureSpace(24);
+      y += 16;
+      drawAt(chart.emptyMessage || 'لا توجد بيانات.', PAGE_WIDTH - MARGIN, y, 9.5, COLORS.muted);
+      y += 8;
+      return;
+    }
+    const labelWidth = 118;
+    const valueWidth = 86;
+    const trackWidth = CONTENT_WIDTH - labelWidth - valueWidth - 16;
+    const rowHeight = 30;
+    bars.forEach((bar, index) => {
+      ensureSpace(rowHeight + 4);
+      const top = y;
+      const pct = Math.max(0, Math.min(100, Number(bar.percent) || 0));
+      drawAt(`${index + 1}. ${cleanText(bar.label)}`, PAGE_WIDTH - MARGIN, top + 13, 9.5, COLORS.ink);
+      const trackRight = PAGE_WIDTH - MARGIN - labelWidth;
+      const trackX = trackRight - trackWidth;
+      roundedBox(trackX, top + 3, trackWidth, 12, [0.89, 0.92, 0.9], [0.89, 0.92, 0.9], 6);
+      if (pct > 0) {
+        const fill = pct >= 80 ? COLORS.green : pct >= 50 ? [0.79, 0.54, 0.11] : COLORS.red;
+        roundedBox(trackRight - trackWidth * pct / 100, top + 3, trackWidth * pct / 100, 12, fill, fill, 6);
+      }
+      drawAt(`${pct}%${bar.detail ? ` · ${cleanText(bar.detail)}` : ''}`, trackX - 8, top + 13, 9, COLORS.muted);
+      y = top + rowHeight;
+    });
+    y += 4;
+  }
+
   drawPageHeader();
   drawKpis();
   for (const table of tables) {
     addSection(cleanText(table.title));
     drawTable(table.columns, table.rows, table.emptyMessage || 'لا توجد بيانات.');
   }
+  for (const chart of charts) drawChart(chart);
 
   const totalPages = doc.getNumberOfPages ? doc.getNumberOfPages() : pageNumber;
   for (let page = 1; page <= totalPages; page += 1) {

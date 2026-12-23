@@ -477,6 +477,9 @@ Deno.serve(async (req: Request) => {
         const categoryRows = [...categoryTotals.values()].map((row: any) =>
           ['كل الفروع', row.shift, row.category, `${row.done} / ${row.total}`, percent(row.done, row.total)])
         const overallPercent = percent(grandDone, grandTotal)
+        const branchRanking = branchRows
+          .map((row: any) => ({ label: row.branch.name, percent: row.total ? Math.round(row.done * 100 / row.total) : 0, detail: `${row.done} / ${row.total}` }))
+          .sort((a: any, b: any) => b.percent - a.percent)
         let body = sectionTitle(`ملخص تنفيذ التشيك ليست - ${scheduleDate}`)
         body += emailKpiGrid([
           emailKpiCell('نسبة التنفيذ العامة', overallPercent, `${grandDone} من ${grandTotal} مهمة`, grandTotal && grandDone === grandTotal ? '#257443' : '#a2241b'),
@@ -490,6 +493,11 @@ Deno.serve(async (req: Request) => {
         body += sectionTitle('التنفيذ بالفئات')
         body += listBlock(categoryRows.map((row: string[]) =>
           `${escapeHtml(row[0])} · ${escapeHtml(row[1])} · ${escapeHtml(row[2])}: <b>${escapeHtml(row[4])}</b> (${escapeHtml(row[3])})`))
+        body += sectionTitle('أعلى الفروع التزاماً')
+        body += branchRanking.map((bar: any, index: number) => {
+          const color = bar.percent >= 80 ? '#14532d' : bar.percent >= 50 ? '#c98a1b' : '#ba1a1a'
+          return `<div style="margin:0 0 10px;"><div style="font-size:13px;margin-bottom:4px;">${index + 1}. ${escapeHtml(bar.label)} · <b>${bar.percent}%</b> <span style="color:#6a5d52;">(${escapeHtml(bar.detail)})</span></div><div style="height:12px;border-radius:99px;background:#e2eae4;overflow:hidden;"><div style="height:100%;width:${bar.percent}%;border-radius:99px;background:${color};"></div></div></div>`
+        }).join('')
         body += '<p style="margin:14px 0 0;color:#6a5d52;font-size:12px;">ملخص تنفيذ فقط، والداشبورد الكامل في ملف PDF المرفق.</p>'
         const attachments = await summaryPdfAttachment(`zam-checklist-summary-${scheduleDate}.pdf`, {
           title: 'ملخص تنفيذ التشيك ليست',
@@ -524,6 +532,7 @@ Deno.serve(async (req: Request) => {
               emptyMessage: 'لا توجد مهام مجدولة.',
             },
           ],
+          charts: [{ title: 'أعلى الفروع التزاماً', bars: branchRanking, emptyMessage: 'لا توجد فروع ضمن النطاق.' }],
         })
         scheduleOk = await sendEmail(resendKey, await resolveRecipients(sch), `ملخص تشيك ليست ${overallPercent} - ${scheduleDate}`, emailShell('ملخص تنفيذ التشيك ليست', body), undefined, attachments)
       }

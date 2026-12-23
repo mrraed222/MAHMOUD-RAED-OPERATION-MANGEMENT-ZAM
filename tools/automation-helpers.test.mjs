@@ -427,6 +427,9 @@ test('evening schedules after midnight belong to the shift start date', () => {
   // Both-shift manager summary after midnight closes the previous day.
   assert.equal(occurrenceDateForSchedule({ report_type: 'manager_reports_summary', shift_type: null, send_time: '03:15:00' }, now, today), '2026-12-22');
   assert.equal(occurrenceDateForSchedule({ report_type: 'manager_reports_summary', shift_type: null, send_time: '15:45:00' }, now, today), today);
+  // 07:00 management report covers all of yesterday.
+  const morning = riyadhClockDate(new Date('2026-12-23T04:00:00.000Z')); // 07:00 Riyadh
+  assert.equal(occurrenceDateForSchedule({ report_type: 'manager_reports_summary', shift_type: null, send_time: '07:00:00' }, morning, '2026-12-23'), '2026-12-22');
 });
 
 test('missed report alert targets the ended shift and honors explicit shift scope', () => {
