@@ -14,6 +14,7 @@ import {
   isScheduledChecklistTask,
   missedReportIdempotencyKey,
   missedReportShifts,
+  needsPreviousDateDataForSchedules,
   occurrenceDateForSchedule,
   operationalShiftAtRiyadhTime,
   profileMatchesReminderShift,
@@ -430,6 +431,22 @@ test('evening schedules after midnight belong to the shift start date', () => {
   // 07:00 management report covers all of yesterday.
   const morning = riyadhClockDate(new Date('2026-12-23T04:00:00.000Z')); // 07:00 Riyadh
   assert.equal(occurrenceDateForSchedule({ report_type: 'manager_reports_summary', shift_type: null, send_time: '07:00:00' }, morning, '2026-12-23'), '2026-12-22');
+});
+
+test('previous-day data is fetched for 03:00 and 07:00 closing summaries', () => {
+  const noEarly = new Set(['missed_report_alert', 'supervisor_task_reminder']);
+  const at0700 = riyadhClockDate(new Date('2026-12-24T04:00:00.000Z')); // 07:00 Riyadh
+  assert.equal(needsPreviousDateDataForSchedules(
+    [{ report_type: 'manager_reports_summary', shift_type: null, send_time: '07:00:00' }],
+    at0700, '2026-12-24', noEarly), true);
+  const at0300 = riyadhClockDate(new Date('2026-12-24T00:00:00.000Z')); // 03:00 Riyadh
+  assert.equal(needsPreviousDateDataForSchedules(
+    [{ report_type: 'checklist_summary', shift_type: 'Evening', send_time: '03:00:00' }],
+    at0300, '2026-12-24', noEarly), true);
+  const at1600 = riyadhClockDate(new Date('2026-12-24T13:00:00.000Z')); // 16:00 Riyadh
+  assert.equal(needsPreviousDateDataForSchedules(
+    [{ report_type: 'checklist_summary', shift_type: 'Morning', send_time: '16:00:00' }],
+    at1600, '2026-12-24', noEarly), false);
 });
 
 test('missed report alert targets the ended shift and honors explicit shift scope', () => {

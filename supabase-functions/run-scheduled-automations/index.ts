@@ -1,6 +1,6 @@
 // كل الاستعلامات عبر REST مباشرة بمفتاح service_role.
 // @ts-ignore ملف المساعد محلي ويُضمّن مع دالة Supabase عند النشر.
-import { authorizeAutomationRequest, buildBranchPerformanceKpis, buildChecklistShiftSummary, buildPendingBranchShiftTasks, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, isScheduledTimeDue, missedReportIdempotencyKey, missedReportShifts, occurrenceDateForSchedule, profileMatchesReminderShift, riyadhClockDate, SCHEDULED_AUTOMATION_GRACE_MINUTES, scheduledDateForTime, scheduledReminderShift, shouldRunMissedReportSchedule, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
+import { authorizeAutomationRequest, buildBranchPerformanceKpis, buildChecklistShiftSummary, buildPendingBranchShiftTasks, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, isScheduledTimeDue, missedReportIdempotencyKey, missedReportShifts, needsPreviousDateDataForSchedules, occurrenceDateForSchedule, profileMatchesReminderShift, riyadhClockDate, SCHEDULED_AUTOMATION_GRACE_MINUTES, scheduledDateForTime, scheduledReminderShift, shouldRunMissedReportSchedule, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
 // @ts-ignore حزم خارجية تُحل عند نشر Supabase.
 import { jsPDF } from 'npm:jspdf@4.2.1'
 // @ts-ignore ملف المساعد محلي ويُضمّن مع دالة Supabase عند النشر.
@@ -389,7 +389,8 @@ Deno.serve(async (req: Request) => {
       return isScheduledChecklistTask(t, new Date(`${date}T12:00:00.000Z`))
     }
 
-    const needsPreviousDateData = schedules.some((schedule: any) => isPostMidnightTimeMatch(
+    const needsPreviousDateData = needsPreviousDateDataForSchedules(schedules, now, today, NO_EARLY_SCHEDULE_TYPES)
+      || schedules.some((schedule: any) => isPostMidnightTimeMatch(
       schedule.send_time,
       now,
       NO_EARLY_SCHEDULE_TYPES.has(schedule.report_type) ? SCHEDULED_AUTOMATION_GRACE_MINUTES : 7,

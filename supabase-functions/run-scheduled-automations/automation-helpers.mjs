@@ -395,6 +395,18 @@ export function occurrenceDateForSchedule(schedule, current, currentDate) {
   return base;
 }
 
+// Data fetches must cover yesterday whenever a schedule due now closes the
+// previous operational day (03:00 evening checklist, 07:00 manager summary),
+// not only for schedules that straddle midnight.
+export function needsPreviousDateDataForSchedules(schedules, current, currentDate, noEarlyTypes = new Set()) {
+  return (schedules || []).some(schedule => {
+    const due = noEarlyTypes.has(schedule?.report_type)
+      ? isScheduledTimeDue(schedule?.send_time, current)
+      : timeMatches(schedule?.send_time, current);
+    return due && occurrenceDateForSchedule(schedule, current, currentDate) < currentDate;
+  });
+}
+
 export function missedReportShifts(schedule, current) {
   if (schedule?.shift_type === 'Morning' || schedule?.shift_type === 'Evening') return [schedule.shift_type];
   const minutes = current.getUTCHours() * 60 + current.getUTCMinutes();
