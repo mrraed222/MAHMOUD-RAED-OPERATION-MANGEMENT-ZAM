@@ -9,7 +9,11 @@ import {
   dedupeDailyReports,
   escapeHtml,
   isChecklistComplete,
+  countInventoryRequestsForWorkDay,
+  inventorySummaryLine,
+  inventoryWorkDayWindow,
   isBranchOperational,
+  NO_INVENTORY_OPERATIONS_MESSAGE,
   isScheduledTimeDue,
   isScheduledChecklistTask,
   missedReportIdempotencyKey,
@@ -455,4 +459,50 @@ test('missed report alert targets the ended shift and honors explicit shift scop
   assert.deepEqual(missedReportShifts({ shift_type: null }, evening), ['Morning']);
   assert.deepEqual(missedReportShifts({ shift_type: null }, morning), ['Evening']);
   assert.deepEqual(missedReportShifts({ shift_type: 'Evening' }, evening), ['Evening']);
+});
+
+test('inventory summary shows the exact agreed phrase when no inventory is recorded for the work day', () => {
+  assert.equal(NO_INVENTORY_OPERATIONS_MESSAGE, 'لا توجد عمليات جرد مسجلة في هذة الوردية');
+  assert.equal(inventorySummaryLine([], { branchId, date: '2026-12-26' }), 'لا توجد عمليات جرد مسجلة في هذة الوردية');
+  // Another branch's inventory does not cover this branch.
+  const otherBranch = [{ branch_id: 'branch-2', shift_type: 'Evening', created_at: '2026-12-26T20:00:00+03:00' }];
+  assert.equal(inventorySummaryLine(otherBranch, { branchId, date: '2026-12-26' }), 'لا توجد عمليات جرد مسجلة في هذة الوردية');
+});
+
+test('inventory summary shows a count and no phrase when inventory is recorded for the work day', () => {
+  const requests = [
+    { branch_id: branchId, shift_type: 'Morning', created_at: '2026-12-26T15:00:00+03:00' },
+    { branch_id: branchId, shift_type: 'Evening', created_at: '2026-12-27T01:30:00+03:00' },
+  ];
+  const line = inventorySummaryLine(requests, { branchId, date: '2026-12-26' });
+  assert.equal(line, 'عمليات جرد مسجلة: 2');
+  assert.ok(!line.includes(NO_INVENTORY_OPERATIONS_MESSAGE));
+});
+
+test('previous-day inventory window excludes today daytime records and keeps post-midnight evening inventory', () => {
+  // 07:00 / 03:00 summaries close 2026-12-26; a request saved during
+  // 2026-12-27 daytime must not retroactively cover the previous work day,
+  // while the evening inventory saved at 01:30 after midnight belongs to it.
+  const requests = [
+    { branch_id: branchId, shift_type: 'Evening', created_at: '2026-12-27T01:30:00+03:00' },
+    { branch_id: branchId, shift_type: 'Morning', created_at: '2026-12-27T10:00:00+03:00' },
+    { branch_id: branchId, shift_type: 'Morning', created_at: '2026-12-26T04:00:00+03:00' },
+  ];
+  assert.equal(countInventoryRequestsForWorkDay(requests, { branchId, date: '2026-12-26' }), 1);
+  assert.equal(countInventoryRequestsForWorkDay(requests, { branchId, date: '2026-12-27' }), 1);
+  assert.deepEqual(inventoryWorkDayWindow('2026-12-26'), {
+    start: '2026-12-26T02:30:00.000Z', // 05:30 Riyadh opening
+    end: '2026-12-26T23:30:00.000Z', // 02:30 Riyadh closing after midnight
+  });
+  assert.equal(inventoryWorkDayWindow('not-a-date'), null);
+});
+
+test('scheduled summaries render a per-branch inventory line in email and PDF from inventory_requests', () => {
+  const source = readFileSync(new URL('../supabase-functions/run-scheduled-automations/index.ts', import.meta.url), 'utf8');
+  assert.match(source, /sbGetFiltered\(\s*'inventory_requests'/);
+  assert.match(source, /inventorySummaryLine\(requests, \{ branchId: branch\.id, date: scheduleDate \}\)/);
+  assert.equal((source.match(/sectionTitle\('عمليات الجرد'\)/g) || []).length, 2, 'checklist and manager summaries both carry the line');
+  assert.equal((source.match(/title: 'عمليات الجرد'/g) || []).length, 2, 'both summary PDFs carry the line');
+  // Commitment chart stays last in the checklist summary.
+  assert.ok(source.indexOf("sectionTitle('عمليات الجرد')") < source.indexOf("sectionTitle('أعلى الفروع التزاماً')"));
 });

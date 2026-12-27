@@ -1,6 +1,6 @@
 // كل الاستعلامات عبر REST مباشرة بمفتاح service_role.
 // @ts-ignore ملف المساعد محلي ويُضمّن مع دالة Supabase عند النشر.
-import { authorizeAutomationRequest, buildBranchPerformanceKpis, buildChecklistShiftSummary, buildPendingBranchShiftTasks, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, isScheduledTimeDue, missedReportIdempotencyKey, missedReportShifts, needsPreviousDateDataForSchedules, occurrenceDateForSchedule, profileMatchesReminderShift, riyadhClockDate, SCHEDULED_AUTOMATION_GRACE_MINUTES, scheduledDateForTime, scheduledReminderShift, shouldRunMissedReportSchedule, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
+import { authorizeAutomationRequest, buildBranchPerformanceKpis, inventorySummaryLine, inventoryWorkDayWindow, buildChecklistShiftSummary, buildPendingBranchShiftTasks, buildPendingEmployeeTasks, dedupeDailyReports, escapeHtml, isBranchOperational, isPostMidnightTimeMatch, isScheduledChecklistTask, isScheduledTimeDue, missedReportIdempotencyKey, missedReportShifts, needsPreviousDateDataForSchedules, occurrenceDateForSchedule, profileMatchesReminderShift, riyadhClockDate, SCHEDULED_AUTOMATION_GRACE_MINUTES, scheduledDateForTime, scheduledReminderShift, shouldRunMissedReportSchedule, templateAppliesToBranch, timeMatches } from './automation-helpers.mjs'
 // @ts-ignore حزم خارجية تُحل عند نشر Supabase.
 import { jsPDF } from 'npm:jspdf@4.2.1'
 // @ts-ignore ملف المساعد محلي ويُضمّن مع دالة Supabase عند النشر.
@@ -437,6 +437,30 @@ Deno.serve(async (req: Request) => {
     const reportsForScheduledWork = (await sbGetFiltered('daily_reports', `report_date=${occurrenceDateFilter}`, 'id,branch_id,report_date,shift_type,total_sales,orders_count,team_status,created_at'))
       .filter((report: any) => operationalBranchIds.has(report.branch_id))
 
+    // Inventory is a direct link, not a checkbox: summaries read the actual
+    // inventory_requests for the summary work day (05:30 Riyadh until 02:30
+    // after midnight). Loaded lazily, once, only when a summary is due.
+    let inventoryRequestsPromise: Promise<any[]> | null = null
+    function loadInventoryRequests(): Promise<any[]> {
+      if (!inventoryRequestsPromise) {
+        const windowStart = inventoryWorkDayWindow(yesterday)?.start
+        const windowEnd = inventoryWorkDayWindow(today)?.end
+        inventoryRequestsPromise = sbGetFiltered(
+          'inventory_requests',
+          `created_at=gte.${windowStart}&created_at=lt.${windowEnd}`,
+          'id,branch_id,shift_type,created_at',
+        ).then((rows: any[]) => rows.filter((row: any) => operationalBranchIds.has(row.branch_id)))
+      }
+      return inventoryRequestsPromise
+    }
+    async function inventoryRowsForBranches(scopeBranches: any[], scheduleDate: string): Promise<string[][]> {
+      const requests = await loadInventoryRequests()
+      return scopeBranches.map((branch: any) => [
+        branch.name,
+        inventorySummaryLine(requests, { branchId: branch.id, date: scheduleDate }),
+      ])
+    }
+
     for (const sch of schedules) {
       if (sch.branch_id && !isBranchActive(sch.branch_id)) continue
       const noEarlySend = NO_EARLY_SCHEDULE_TYPES.has(sch.report_type)
@@ -499,6 +523,10 @@ Deno.serve(async (req: Request) => {
         body += sectionTitle('التنفيذ بالفئات')
         body += listBlock(categoryRows.map((row: string[]) =>
           `${escapeHtml(row[0])} · ${escapeHtml(row[1])} · ${escapeHtml(row[2])}: <b>${escapeHtml(row[4])}</b> (${escapeHtml(row[3])})`))
+        const inventoryRows = await inventoryRowsForBranches(scopeBranches, scheduleDate)
+        body += sectionTitle('عمليات الجرد')
+        body += listBlock(inventoryRows.map((row: string[]) =>
+          `${escapeHtml(row[0])} · ${escapeHtml(row[1])}`))
         body += sectionTitle('أعلى الفروع التزاماً')
         body += branchRanking.map((bar: any, index: number) => {
           const color = bar.percent >= 80 ? '#14532d' : bar.percent >= 50 ? '#c98a1b' : '#ba1a1a'
@@ -537,6 +565,15 @@ Deno.serve(async (req: Request) => {
               ],
               rows: categoryRows,
               emptyMessage: 'لا توجد مهام مجدولة.',
+            },
+            {
+              title: 'عمليات الجرد',
+              columns: [
+                { title: 'الفرع', weight: 1.4 },
+                { title: 'الجرد', weight: 2 },
+              ],
+              rows: inventoryRows,
+              emptyMessage: 'لا توجد فروع ضمن النطاق.',
             },
           ],
           charts: [{ title: 'أعلى الفروع التزاماً', bars: branchRanking, emptyMessage: 'لا توجد فروع ضمن النطاق.' }],
@@ -606,6 +643,10 @@ Deno.serve(async (req: Request) => {
           row.branch, row.stats, wasteByBranch.get(row.branch.id) || 0, issuesByBranch.get(row.branch.id) || 0,
           { Morning: supervisorName(row.branch.id, 'Morning'), Evening: supervisorName(row.branch.id, 'Evening') },
         )).join('')
+        const inventoryRows = await inventoryRowsForBranches(scopeBranches, scheduleDate)
+        body += sectionTitle('عمليات الجرد')
+        body += listBlock(inventoryRows.map((row: string[]) =>
+          `${escapeHtml(row[0])} · ${escapeHtml(row[1])}`))
         const managerAttachments = await summaryPdfAttachment(`zam-branch-performance-${scheduleDate}.pdf`, {
           title: 'ملخص أداء الفروع وتسليم التقارير',
           subtitle: `${scheduleDate} · الورديتان الصباحية والمسائية`,
@@ -636,6 +677,14 @@ Deno.serve(async (req: Request) => {
                 row.stats.salesReportCount ? formatRiyal(row.stats.sales) : 'غير متوفر',
               ]
             }),
+            emptyMessage: 'لا توجد فروع ضمن النطاق.',
+          }, {
+            title: 'عمليات الجرد',
+            columns: [
+              { title: 'الفرع', weight: 1.4 },
+              { title: 'الجرد', weight: 2 },
+            ],
+            rows: inventoryRows,
             emptyMessage: 'لا توجد فروع ضمن النطاق.',
           }],
         })

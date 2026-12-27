@@ -407,6 +407,42 @@ export function needsPreviousDateDataForSchedules(schedules, current, currentDat
   });
 }
 
+// End-of-shift inventory is a direct link, not a checkbox, so summaries
+// derive it from inventory_requests records for the work day instead of a
+// tick. «هذه الوردية» in the agreed wording means the whole work day.
+export const NO_INVENTORY_OPERATIONS_MESSAGE = 'لا توجد عمليات جرد مسجلة في هذة الوردية';
+
+// Work-day window in Asia/Riyadh, matching the shift boundaries already used
+// here (operationalShiftAtRiyadhTime) and in assets/checklist-schedule.js:
+// opening 05:30 on the work date until closing 02:30 after midnight, so an
+// evening inventory saved at 01:00 belongs to the previous work day that the
+// 03:00 / 07:00 summaries close, not to the new calendar day.
+export function inventoryWorkDayWindow(date) {
+  const dateString = String(date || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString)) return null;
+  const start = new Date(`${dateString}T05:30:00+03:00`);
+  const end = new Date(start.getTime() + 21 * 60 * 60 * 1000); // next day 02:30 Riyadh
+  if (!Number.isFinite(start.getTime())) return null;
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+
+export function countInventoryRequestsForWorkDay(requests, { branchId, date } = {}) {
+  const window = inventoryWorkDayWindow(date);
+  if (!window || branchId == null) return 0;
+  const startMs = Date.parse(window.start);
+  const endMs = Date.parse(window.end);
+  return (requests || []).filter(request => {
+    if (String(request?.branch_id) !== String(branchId)) return false;
+    const createdMs = Date.parse(request?.created_at || '');
+    return Number.isFinite(createdMs) && createdMs >= startMs && createdMs < endMs;
+  }).length;
+}
+
+export function inventorySummaryLine(requests, { branchId, date } = {}) {
+  const count = countInventoryRequestsForWorkDay(requests, { branchId, date });
+  return count > 0 ? `عمليات جرد مسجلة: ${count}` : NO_INVENTORY_OPERATIONS_MESSAGE;
+}
+
 export function missedReportShifts(schedule, current) {
   if (schedule?.shift_type === 'Morning' || schedule?.shift_type === 'Evening') return [schedule.shift_type];
   const minutes = current.getUTCHours() * 60 + current.getUTCMinutes();
