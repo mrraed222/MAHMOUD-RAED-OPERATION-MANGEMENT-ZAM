@@ -270,7 +270,7 @@ async function loadLogs() {
     try {
         const readResults = await Promise.allSettled([
             ZamAPI.getChecklistLogs({ branchId, date }),
-            ZamAPI.getHourlyChecklistLogs({ branchId, date }),
+            ZamAPI.getHourlyChecklistLogs({ branchId, dateFrom: date, dateTo: date ? new Date(new Date(`${date}T12:00:00Z`).getTime() + 86400000).toISOString().slice(0,10) : null }),
             ZamAPI.getTeamNotes({ branchId, date, shiftType }),
             ZamAPI.getFridgeReadings({ branchId, date, shiftType })
         ]);
@@ -327,7 +327,7 @@ async function loadLogs() {
                 ZamChecklistSchedule.isHourlyTemplateApplicableInBranch(task, { branchId: branch.id, branchName: branch.name })
             );
         });
-        const summaryRows = ZamChecklistLogMetrics.summarizeHourlyExecutionCounts(allHourlyLogs, hourlyTaskBranches);
+        const summaryRows = ZamChecklistLogMetrics.summarizeHourlyExecutionCounts(allHourlyLogs, hourlyTaskBranches, date || null);
         document.getElementById('branch-shift-summary').innerHTML = failedReads.has('hourlyLogs') || failedReads.has('hourlyTemplates')
             ? '<p class="hint text-error" role="alert">تعذّر التحقق من سجلات أو قوالب المهام الساعية؛ لم تُعرض أرقام غير مؤكدة.</p>'
             : summaryRows.length

@@ -63,7 +63,7 @@
       a.branchName.localeCompare(b.branchName, 'ar') || SHIFTS.indexOf(a.shiftType) - SHIFTS.indexOf(b.shiftType));
   }
 
-  function summarizeHourlyExecutionCounts(hourlyLogs = [], branches = []) {
+  function summarizeHourlyExecutionCounts(hourlyLogs = [], branches = [], businessDate = null) {
     const rows = new Map();
     const ensureBranch = (branchId, branchName = '') => {
       if (branchId == null) return null;
@@ -92,6 +92,18 @@
       const branch = (branches || []).find(item => String(item?.id) === String(branchId));
       const branchName = String(branch?.name ?? logBranch?.name ?? log?.branch_name ?? '').trim();
       if (shift === 'Morning' && String(branchId) === TRIAL_BRANCH_ID) return;
+      if (businessDate) {
+        // Evening slots after midnight belong to the previous business day,
+        // even though execution_date is the calendar date they occur on.
+        const execDate = String(log?.execution_date || '').slice(0, 10);
+        const hour = Number(log?.occurrence_hour);
+        let attributed = execDate;
+        if (shift === 'Evening' && Number.isFinite(hour) && hour < 2 && execDate) {
+          const d = new Date(`${execDate}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1);
+          attributed = d.toISOString().slice(0, 10);
+        }
+        if (attributed !== businessDate) return;
+      }
       const row = branchId == null ? null : rows.get(String(branchId));
       if (!row || !SHIFTS.includes(shift)) return;
       if (branchName) row.branchName = branchName;
