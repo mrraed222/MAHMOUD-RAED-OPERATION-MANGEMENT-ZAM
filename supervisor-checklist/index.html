@@ -818,6 +818,12 @@ function renderChecklist(templates, logsByTemplate) {
                 <span class="flex items-center gap-md"><span class="material-symbols-outlined text-3xl">${completed ? 'check_circle' : 'summarize'}</span><span><span class="block font-body-lg font-bold">${completed ? 'تم إقفال تقرير الشفت' : 'إقفال تقرير الشفت'}</span>${cleanInstructions ? `<span class="block text-body-sm opacity-90">${escHtml(cleanInstructions)}</span>` : ''}${lateSubmissionBadge(item, log)}</span></span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></a>`;
         }
+        if (activeSubTab === 'my-tasks' && item.task_type === 'inventory_request') {
+            const cleanInstructions = String(item.instructions || '').replace(/\[[^\]]*\]\([^)]*\)/g, '').trim();
+            return `<a href="../inventory-requests/index.html?shift=${currentShift}" class="flex w-full items-center justify-between gap-md rounded-xl bg-secondary p-md text-on-secondary shadow-sm transition hover:opacity-95" aria-label="جرد نهاية الشفت وعمل الطلبيات والانتقال إلى صفحة الجرد">
+                <span class="flex items-center gap-md"><span class="material-symbols-outlined text-3xl">${completed ? 'check_circle' : 'inventory_2'}</span><span><span class="block font-body-lg font-bold">${completed ? 'تم جرد نهاية الشفت وعمل الطلبيات' : 'جرد نهاية الشفت وعمل الطلبيات'}</span>${cleanInstructions ? `<span class="block text-body-sm opacity-90">${escHtml(cleanInstructions)}</span>` : ''}${!completed ? '<span class="block text-body-sm opacity-90">تُكمل هذه المهمة تلقائياً بعد حفظ طلب الجرد.</span>' : ''}${lateSubmissionBadge(item, log)}${eligibilityNotice}</span></span>
+                <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></a>`;
+        }
         if (activeSubTab === 'my-tasks') {
             return `
             <div class="checklist-item rounded-xl border border-outline-variant p-md ${completed ? 'bg-tertiary-fixed/10' : 'bg-surface-container-lowest'}">
