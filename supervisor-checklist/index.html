@@ -706,9 +706,22 @@ async function loadCurrentBranchHours() {
 }
 
 function isTaskDueForCurrentShift(task) {
-    if (!ZamChecklistSchedule.isTaskDueForShift(task, currentShift, new Date(), currentBranchHours)) return false;
-    if (!ZamChecklistSchedule.isSupervisorOnlyTask(task)) return true;
-    return currentUser.role === 'Supervisor' && ZamChecklistSchedule.isInventoryTaskVisible(task, new Date(), currentBranchHours, currentShift);
+    if (ZamChecklistSchedule.isSupervisorOnlyTask(task) && currentUser.role !== 'Supervisor') return false;
+    return ZamChecklistSchedule.isSupervisorTaskVisible(task, currentShift, new Date(), currentBranchHours);
+}
+function lateSubmissionBadge(item, log) {
+    if (!ZamChecklistSchedule.isLateSubmissionTask(item)) return '';
+    const window = ZamChecklistSchedule.getShiftWindow(currentShift, currentBranchHours, new Date());
+    if (!window.valid) return '';
+    const executedAt = log?.created_at ? Date.parse(log.created_at) : NaN;
+    if (Number.isFinite(executedAt) && executedAt > window.endAt.getTime()) {
+        const time = new Date(executedAt).toLocaleTimeString('ar-SA', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit' });
+        return `<span class="rounded-full bg-error-container px-sm py-[2px] text-[11px] font-bold text-on-error-container">تسليم متأخر · ${escHtml(time)}</span>`;
+    }
+    if (!log && Date.now() > window.endAt.getTime()) {
+        return '<span class="rounded-full bg-error-container px-sm py-[2px] text-[11px] font-bold text-on-error-container">تسليم متأخر — يُسجل بوقت التنفيذ الفعلي</span>';
+    }
+    return '';
 }
 
 let inventoryTaskVisibilityTimeout = null;
@@ -802,7 +815,7 @@ function renderChecklist(templates, logsByTemplate) {
         if (activeSubTab === 'my-tasks' && /تقرير الشفت|إرسال التقرير/.test(item.task_title || '')) {
             const cleanInstructions = String(item.instructions || '').replace(/\[[^\]]*\]\([^)]*\)/g, '').trim();
             return `<a href="../daily-report/index.html" class="flex w-full items-center justify-between gap-md rounded-xl bg-primary p-md text-on-primary shadow-sm transition hover:opacity-95" aria-label="إقفال تقرير الشفت والانتقال إلى صفحة التقرير">
-                <span class="flex items-center gap-md"><span class="material-symbols-outlined text-3xl">${completed ? 'check_circle' : 'summarize'}</span><span><span class="block font-body-lg font-bold">${completed ? 'تم إقفال تقرير الشفت' : 'إقفال تقرير الشفت'}</span>${cleanInstructions ? `<span class="block text-body-sm opacity-90">${escHtml(cleanInstructions)}</span>` : ''}</span></span>
+                <span class="flex items-center gap-md"><span class="material-symbols-outlined text-3xl">${completed ? 'check_circle' : 'summarize'}</span><span><span class="block font-body-lg font-bold">${completed ? 'تم إقفال تقرير الشفت' : 'إقفال تقرير الشفت'}</span>${cleanInstructions ? `<span class="block text-body-sm opacity-90">${escHtml(cleanInstructions)}</span>` : ''}${lateSubmissionBadge(item, log)}</span></span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></a>`;
         }
         if (activeSubTab === 'my-tasks') {
@@ -814,7 +827,7 @@ function renderChecklist(templates, logsByTemplate) {
                             ? `<span class="material-symbols-outlined ${completed ? 'text-tertiary-container' : 'text-primary'}">${completed ? 'task_alt' : 'inventory_2'}</span>`
                             : `<input type="checkbox" class="w-6 h-6 rounded border-outline text-primary focus:ring-primary task-checkbox" id="task-${escHtml(item.id)}" aria-labelledby="task-title-${escHtml(item.id)}" data-id="${escHtml(item.id)}" ${completed ? 'checked disabled' : canExecute ? '' : `disabled aria-describedby="task-eligibility-${escHtml(item.id)}"`}/>`}
                         <div class="flex-1">
-                            <div class="flex flex-wrap items-center gap-xs"><h4 id="task-title-${escHtml(item.id)}" class="font-body-lg font-bold text-on-surface ${completed ? 'line-through opacity-60' : ''}">${escHtml(item.task_title)}</h4>${weeklyLabel}</div>
+                            <div class="flex flex-wrap items-center gap-xs"><h4 id="task-title-${escHtml(item.id)}" class="font-body-lg font-bold text-on-surface ${completed ? 'line-through opacity-60' : ''}">${escHtml(item.task_title)}</h4>${weeklyLabel}${lateSubmissionBadge(item, log)}</div>
                             ${item.target_time ? `<p class="text-[11px] font-bold text-secondary">موعد التنفيذ: ${escHtml(String(item.target_time).slice(0, 5))}</p>` : ''}
                             ${item.instructions ? `<p class="text-body-sm text-on-surface-variant">${escHtml(item.instructions)}</p>` : ''}
                             ${eligibilityNotice}

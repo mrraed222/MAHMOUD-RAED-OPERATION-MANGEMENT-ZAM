@@ -156,8 +156,31 @@
   }
 
   function isInventoryTaskVisible(task, date = new Date(), branchHours = {}, shiftType = task?.shift_type) {
-    if (!isInventoryTaskScheduled(task, date, branchHours, shiftType)) return false;
-    return !shiftType || isWithinShiftTaskWindow(shiftType, branchHours, date);
+    // Inventory stays available after the shift ends as a late submission.
+    return isInventoryTaskScheduled(task, date, branchHours, shiftType);
+  }
+
+  function isShiftReportTask(task) {
+    return /تقرير الشفت|إرسال التقرير/.test(task?.task_title || '');
+  }
+
+  function isLateSubmissionTask(task) {
+    return task?.task_type === 'inventory_request' || isShiftReportTask(task);
+  }
+
+  // After shift end + grace, only the shift report and inventory remain
+  // visible/executable, recorded as late submissions for the same business day.
+  function isSupervisorTaskVisible(task, shiftType, date = new Date(), branchHours = {}) {
+    if (!isTaskDueForShift(task, shiftType, date, branchHours)) return false;
+    if (isSupervisorOnlyTask(task) && !isInventoryTaskScheduled(task, date, branchHours, shiftType)) return false;
+    const window = getShiftWindow(shiftType, branchHours, date);
+    if (!window.valid || date.getTime() < window.graceEndAt.getTime()) return true;
+    return isLateSubmissionTask(task);
+  }
+
+  function isLateSubmissionTime(shiftType, date = new Date(), branchHours = {}) {
+    const window = getShiftWindow(shiftType, branchHours, date);
+    return window.valid && date.getTime() > window.endAt.getTime();
   }
 
   function templateAppliesToBranch(task, branchId) {
@@ -271,6 +294,10 @@
     isSupervisorOnlyTask,
     isInventoryTaskScheduled,
     isInventoryTaskVisible,
+    isShiftReportTask,
+    isLateSubmissionTask,
+    isSupervisorTaskVisible,
+    isLateSubmissionTime,
     templateAppliesToBranch,
     isTaskTimeVisible,
     hourlyOccurrenceKey,

@@ -375,7 +375,7 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
   </div>
 </div>
 <div class="bg-surface rounded-xl p-lg card-shadow border border-outline-variant report-card flex flex-col md:flex-row items-center justify-between gap-md" id="report-submit">
-<div class="submit-context"><strong>٥ · مراجعة التقرير</strong><span>تحقق من التاريخ والوردية والبيانات، ثم أقر بصحتها لإتاحة الإرسال.</span><span id="report-submit-status" role="status" aria-live="polite"></span><div id="saved-report-actions" class="hidden mt-sm flex flex-wrap gap-sm"><button type="button" id="print-saved-report" class="bg-white border border-outline-variant text-primary px-md py-xs rounded-lg font-bold">طباعة / حفظ PDF من المتصفح</button><a id="download-saved-report" class="hidden bg-white border border-outline-variant text-primary px-md py-xs rounded-lg font-bold text-center" download>تنزيل PDF المُنشأ للإرسال</a><a id="open-saved-report-pdf" class="hidden bg-white border border-outline-variant text-primary px-md py-xs rounded-lg font-bold text-center" target="_blank" rel="noopener">عرض / طباعة نسخة PDF نفسها</a></div></div>
+<div class="submit-context"><strong>٥ · مراجعة التقرير</strong><a id="inventory-report-link" href="../inventory-requests/index.html" class="mt-sm inline-flex items-center gap-1 rounded-lg bg-secondary-container px-3 py-2 text-sm font-bold text-primary"><span class="material-symbols-outlined text-base">inventory_2</span> فتح صفحة الجرد والطلبيات قبل إرسال التقرير</a><span>تحقق من التاريخ والوردية والبيانات، ثم أقر بصحتها لإتاحة الإرسال.</span><span id="report-submit-status" role="status" aria-live="polite"></span><div id="saved-report-actions" class="hidden mt-sm flex flex-wrap gap-sm"><button type="button" id="print-saved-report" class="bg-white border border-outline-variant text-primary px-md py-xs rounded-lg font-bold">طباعة / حفظ PDF من المتصفح</button><a id="download-saved-report" class="hidden bg-white border border-outline-variant text-primary px-md py-xs rounded-lg font-bold text-center" download>تنزيل PDF المُنشأ للإرسال</a><a id="open-saved-report-pdf" class="hidden bg-white border border-outline-variant text-primary px-md py-xs rounded-lg font-bold text-center" target="_blank" rel="noopener">عرض / طباعة نسخة PDF نفسها</a></div></div>
 <label class="flex items-center gap-md cursor-pointer">
 <input class="w-6 h-6 rounded border-outline-variant text-primary focus:ring-primary" id="confirmCheck" type="checkbox"/>
 <span class="text-body-lg font-bold text-primary">أقر بصحة جميع البيانات المدخلة في هذا التقرير تحت مسؤوليتي.</span>
@@ -505,6 +505,8 @@ body.zam-page main table button.remove-row-btn{border-radius:9px;background:#fff
         if (currentUser.role === 'Supervisor' && ['Morning', 'Evening'].includes(currentUser.shift_type)) {
             document.getElementById('shiftType').value = currentUser.shift_type;
         }
+        const inventoryReportLink = document.getElementById('inventory-report-link');
+        if (inventoryReportLink) inventoryReportLink.href = '../inventory-requests/index.html?shift=' + encodeURIComponent(document.getElementById('shiftType').value || 'Morning');
         let reportSubmitting = false;
         let partialSubmission = null;
         function partialSubmissionKey(date, shift) {
